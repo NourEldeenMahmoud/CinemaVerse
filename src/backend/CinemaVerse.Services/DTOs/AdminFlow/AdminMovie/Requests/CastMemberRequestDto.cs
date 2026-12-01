@@ -9,7 +9,7 @@ namespace CinemaVerse.Services.DTOs.AdminFlow.AdminMovie.Requests
         [StringLength(200, MinimumLength = 1, ErrorMessage = "Person name must be between 1 and 200 characters")]
         public string PersonName { get; set; } = string.Empty;
 
-        [Url(ErrorMessage = "Image URL must be a valid URL")]
+        [MovieAssetUrl]
         [StringLength(500, ErrorMessage = "Image URL must not exceed 500 characters")]
         public string? ImageUrl { get; set; }
 

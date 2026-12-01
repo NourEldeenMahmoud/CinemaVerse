@@ -1,29 +1,26 @@
-import { HttpClient } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
-
-import { API_BASE_URL } from '../../../../../core/config/api.config';
+import { ApiClientService } from '../../../../../core/http/api-client.service';
 import { IMovie } from './movie-interface';
 import { IMoviesResponse } from './movie-response';
 
-@Injectable({
-  providedIn: 'root'
-})
+export interface MovieQuery {
+  searchTerm?: string;
+  genre?: string;
+  language?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+@Injectable({ providedIn: 'root' })
 export class MoviesService {
-
-  private readonly http = inject(HttpClient);
-
-  private readonly apiUrl =
-    `${API_BASE_URL}/api/movies`;
-  
+  private readonly api = inject(ApiClientService);
 
   getMovies(): Observable<IMovie[]> {
-    return this.http.get<IMoviesResponse>(this.apiUrl).pipe(
-      map((response: IMoviesResponse) => response.movies)
-    );
+    return this.getMoviesWithPagination({ pageSize: 1 }).pipe(map(response => response.movies));
   }
 
-  getMoviesWithPagination(): Observable<IMoviesResponse> {
-    return this.http.get<IMoviesResponse>(this.apiUrl);
+  getMoviesWithPagination(query: MovieQuery = {}): Observable<IMoviesResponse> {
+    return this.api.get<IMoviesResponse>('/api/movies', { ...query, status: 'Active' });
   }
 }

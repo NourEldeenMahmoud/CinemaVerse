@@ -5,7 +5,6 @@ using CinemaVerse.Services.Constants;
 using CinemaVerse.Services.DTOs.AdminFlow.AdminPayment.Requests;
 using CinemaVerse.Services.DTOs.AdminFlow.AdminPayment.Responses;
 using CinemaVerse.Services.DTOs.Common;
-using CinemaVerse.Services.DTOs.Email.Requests;
 using CinemaVerse.Services.DTOs.Payment.Requests;
 using CinemaVerse.Services.DTOs.Payment.Response;
 using CinemaVerse.Services.DTOs.UserFlow.Payment.Requests;
@@ -15,283 +14,161 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Stripe;
+using System.Data;
 
 namespace CinemaVerse.Services.Implementations.User
 {
     public class PaymentService : IPaymentService
     {
+        private const string CheckoutCurrency = "egp";
         private readonly ILogger<PaymentService> _logger;
         private readonly IConfiguration _configuration;
         private readonly IUnitOfWork _unitOfWork;
-        private readonly string _stripeSecretKey;
         private readonly IServiceProvider _serviceProvider;
-        private readonly IEmailService _emailService;
 
-        public PaymentService(ILogger<PaymentService> logger, IConfiguration configuration, IUnitOfWork unitOfWork, IServiceProvider serviceProvider, IEmailService emailService)
+        public PaymentService(ILogger<PaymentService> logger, IConfiguration configuration, IUnitOfWork unitOfWork, IServiceProvider serviceProvider)
         {
             _logger = logger;
             _configuration = configuration;
             _unitOfWork = unitOfWork;
-            _stripeSecretKey = _configuration["Stripe:SecretKey"] ?? throw new InvalidOperationException("Stripe API key is not configured in appsettings.json");
-            StripeConfiguration.ApiKey = _stripeSecretKey;
             _serviceProvider = serviceProvider;
-            _emailService = emailService;
         }
-        public async Task<bool> ConfirmPaymentAsync(int userId, ConfirmPaymentRequestDto confirmPaymentDto)
+
+        public async Task<bool> ConfirmPaymentAsync(int userId, ConfirmPaymentRequestDto request)
         {
+            var booking = await _unitOfWork.Bookings.GetCheckoutBookingAsync(request.BookingId);
+            if (booking == null || booking.UserId != userId)
+                throw new KeyNotFoundException("Booking not found.");
+
+            var payment = booking.BookingPayments
+                .Where(item => (item.Status is PaymentStatus.Pending or PaymentStatus.Completed) &&
+                    !string.IsNullOrWhiteSpace(item.PaymentIntentId))
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefault();
+            if (payment == null)
+                return false;
+
+            var intent = await new PaymentIntentService(GetStripeClient()).GetAsync(payment.PaymentIntentId);
+            return await ApplySucceededIntentAsync(intent);
+        }
+
+        public async Task<bool> ApplySucceededIntentAsync(PaymentIntent intent)
+        {
+            if (intent.Status != "succeeded" || intent.Metadata == null || !intent.Metadata.TryGetValue("BookingId", out var value) ||
+                !int.TryParse(value, out var bookingId))
+                return false;
+
+            var booking = await _unitOfWork.Bookings.GetCheckoutBookingAsync(bookingId);
+            var payment = booking?.BookingPayments.SingleOrDefault(item => item.PaymentIntentId == intent.Id);
+            if (booking == null || payment == null || payment.Status == PaymentStatus.Cancelled)
+                return false;
+
+            if (intent.AmountReceived != ToMinorUnits(payment.Amount) ||
+                !string.Equals(intent.Currency, payment.Currency, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Payment amount or currency does not match the booking.");
+
+            var bookingService = _serviceProvider.GetRequiredService<IBookingService>();
+            var confirmed = await bookingService.ConfirmBookingAsync(booking.UserId, bookingId, payment.Id);
+            if (confirmed.Status == BookingStatus.Confirmed)
+                return true;
+
+            // A charge completed after the booking was released. Returning it is safe to retry.
+            await RefundUnavailableBookingAsync(payment, intent);
+            return false;
+        }
+
+        public async Task<CreatePaymentIntentResponseDto> CreatePaymentIntent(int userId, CreatePaymentIntentRequestDto request)
+        {
+            var publishableKey = _configuration["Stripe:PublishableKey"];
+            if (string.IsNullOrWhiteSpace(publishableKey))
+                throw new InvalidOperationException("Online payments are not configured.");
+
+            var stripe = new PaymentIntentService(GetStripeClient());
+            await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
-                await _unitOfWork.BeginTransactionAsync();
-                _logger.LogInformation("Confirming payment for BookingId: {BookingId} by User: {UserId}", confirmPaymentDto.BookingId, userId);
-                if (confirmPaymentDto == null)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentNullException(nameof(confirmPaymentDto), "ConfirmPaymentRequestDto cannot be null.");
-                }
-                if (userId <= 0)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentException("User ID must be a positive integer.", nameof(userId));
-                }
-                if (confirmPaymentDto.BookingId <= 0)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentException("Booking ID must be a positive integer.", nameof(confirmPaymentDto.BookingId));
-                }
-                var booking = await _unitOfWork.Bookings.GetByIdAsync(confirmPaymentDto.BookingId);
-                if (booking == null)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
+                var booking = await _unitOfWork.Bookings.GetCheckoutBookingAsync(request.BookingId);
+                if (booking == null || booking.UserId != userId)
                     throw new KeyNotFoundException("Booking not found.");
-                }
-                if (string.IsNullOrEmpty(confirmPaymentDto.PaymentIntentId))
+
+                if (booking.Status != BookingStatus.Pending || booking.ExpiresAt <= DateTime.UtcNow)
+                    throw new InvalidOperationException("This booking is no longer available for payment.");
+
+                var existing = booking.BookingPayments
+                    .Where(item => !string.IsNullOrWhiteSpace(item.PaymentIntentId))
+                    .OrderByDescending(item => item.Id)
+                    .FirstOrDefault();
+                PaymentIntent intent;
+                if (existing != null)
                 {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentException("PaymentIntentId cannot be null or empty.", nameof(confirmPaymentDto.PaymentIntentId));
+                    intent = await stripe.GetAsync(existing.PaymentIntentId);
                 }
-                if (booking.UserId != userId)
+                else
                 {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new UnauthorizedAccessException("You are not authorized to confirm payment for this booking.");
-                }
-                var existingPayment = await _unitOfWork.BookingPayments.FirstOrDefaultAsync(bp =>
-                    bp.BookingId == booking.Id &&
-                    bp.PaymentIntentId == confirmPaymentDto.PaymentIntentId);
-                if (existingPayment == null)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new KeyNotFoundException("Payment record not found for the provided BookingId and PaymentIntentId.");
-                }
-                // ✅ Check if already confirmed (idempotency)
-                if (existingPayment.Status == PaymentStatus.Completed)
-                {
-                    _logger.LogInformation("Payment already confirmed for BookingId: {BookingId}", booking.Id);
-                    await _unitOfWork.RollbackTransactionAsync(); // No changes needed
-                    return true; // Already confirmed - safe to return true
+                    intent = await stripe.CreateAsync(new PaymentIntentCreateOptions
+                    {
+                        Amount = ToMinorUnits(booking.TotalAmount),
+                        Currency = CheckoutCurrency,
+                        PaymentMethodTypes = ["card"],
+                        Metadata = new Dictionary<string, string> { ["BookingId"] = booking.Id.ToString() }
+                    }, new RequestOptions { IdempotencyKey = $"cinemaverse-booking-{booking.Id}-{booking.CreatedAt.Ticks}" });
+
+                    await _unitOfWork.BookingPayments.AddAsync(new BookingPayment
+                    {
+                        BookingId = booking.Id,
+                        Amount = booking.TotalAmount,
+                        Currency = CheckoutCurrency,
+                        PaymentIntentId = intent.Id,
+                        TransactionDate = DateTime.UtcNow,
+                        Status = PaymentStatus.Pending
+                    });
+                    await _unitOfWork.SaveChangesAsync();
                 }
 
-                if (booking.Status == BookingStatus.Confirmed)
-                {
-                    _logger.LogInformation("Booking already confirmed. BookingId: {BookingId}", booking.Id);
-                    await _unitOfWork.RollbackTransactionAsync();
-                    return true;
-                }
-
-                var service = new PaymentIntentService();
-                var paymentIntent = await service.GetAsync(confirmPaymentDto.PaymentIntentId);
-                if (paymentIntent.Status != "succeeded")
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new InvalidOperationException("Payment has not been completed successfully.");
-                }
-                var amount = paymentIntent.Amount;
-                var currency = paymentIntent.Currency;
-                if (amount != (long)(existingPayment.Amount * 100))
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new InvalidOperationException("Payment amount does not match the booking total.");
-                }
-                if (!string.Equals(currency, existingPayment.Currency, StringComparison.OrdinalIgnoreCase))
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new InvalidOperationException("Payment currency does not match the booking currency.");
-                }
-
-
-                existingPayment.Status = PaymentStatus.Completed;
-                await _unitOfWork.BookingPayments.UpdateAsync(existingPayment);
                 await _unitOfWork.CommitTransactionAsync();
-                _logger.LogInformation("Payment confirmed and booking updated. BookingId: {BookingId} by User: {UserId}", confirmPaymentDto.BookingId, userId);
-                
-                // ✅ Resolve BookingService from ServiceProvider to avoid circular dependency
-                var bookingService = _serviceProvider.GetRequiredService<IBookingService>();
-                await bookingService.ConfirmBookingAsync(userId, booking.Id);
-
-                // Send payment confirmation email (failure must not affect the operation)
-                var bookingWithDetails = await _unitOfWork.Bookings.GetBookingWithDetailsAsync(booking.Id);
-                if (bookingWithDetails?.User?.IsEmailConfirmed == true)
+                return new CreatePaymentIntentResponseDto
                 {
-                    try
-                    {
-                        var emailRequest = BookingEmailDtoMapper.ToPaymentConfirmationEmailDto(
-                            bookingWithDetails,
-                            confirmPaymentDto.PaymentIntentId,
-                            existingPayment.Amount,
-                            existingPayment.Currency ?? "EGP",
-                            DateTime.UtcNow);
-                        await _emailService.SendPaymentConfirmationEmailAsync(emailRequest);
-                        _logger.LogInformation("Payment confirmation email sent for BookingId {BookingId}", booking.Id);
-                    }
-                    catch (Exception emailEx)
-                    {
-                        _logger.LogError(emailEx, "Failed to send payment confirmation email for BookingId {BookingId}, but payment was confirmed", booking.Id);
-                    }
-                }
-
-                return true;
+                    PaymentIntentId = intent.Id,
+                    ClientSecret = intent.ClientSecret,
+                    PublishableKey = publishableKey,
+                    Amount = booking.TotalAmount,
+                    Currency = intent.Currency,
+                    Status = intent.Status
+                };
             }
-            catch (Exception ex)
+            catch
             {
-                _logger.LogError(ex, "Error occurred while confirming payment for BookingId: {BookingId} by User: {UserId}", confirmPaymentDto.BookingId, userId);
                 await _unitOfWork.RollbackTransactionAsync();
                 throw;
             }
         }
 
-        public async Task<CreatePaymentIntentResponseDto> CreatePaymentIntent(int userId, CreatePaymentIntentRequestDto createPaymentDto)
+        private async Task RefundUnavailableBookingAsync(BookingPayment payment, PaymentIntent intent)
         {
-            int? bookingIdForLog = createPaymentDto?.BookingId;
-            try
+            var refund = await new RefundService(GetStripeClient()).CreateAsync(new RefundCreateOptions
             {
-                if (createPaymentDto == null)
-                {
-                    throw new ArgumentNullException(nameof(createPaymentDto), "CreatePaymentIntentRequestDto cannot be null.");
-                }
+                PaymentIntent = intent.Id,
+                Amount = ToMinorUnits(payment.Amount),
+                Reason = RefundReasons.RequestedByCustomer
+            }, new RequestOptions { IdempotencyKey = $"cinemaverse-refund-{intent.Id}" });
 
-                _logger.LogInformation("Creating payment intent for BookingId: {BookingId} by User: {UserId}", createPaymentDto.BookingId, userId);
+            if (refund.Status is not ("succeeded" or "pending"))
+                throw new InvalidOperationException("The payment provider could not accept the refund.");
 
-                if (userId <= 0)
-                    throw new ArgumentException("User ID must be a positive integer.", nameof(userId));
-                if (createPaymentDto.BookingId <= 0)
-                    throw new ArgumentException("Booking ID must be a positive integer.", nameof(createPaymentDto.BookingId));
-                if (createPaymentDto.Amount <= 0)
-                    throw new ArgumentException("Amount must be greater than zero.", nameof(createPaymentDto.Amount));
-                if (string.IsNullOrEmpty(createPaymentDto.Currency))
-                    throw new ArgumentException("Currency must be provided.", nameof(createPaymentDto.Currency));
-                if (string.IsNullOrEmpty(createPaymentDto.PaymentMethodType))
-                {
-                    createPaymentDto.PaymentMethodType = "card"; // Default to card if not provided
-                }
-
-                var booking = await _unitOfWork.Bookings.GetByIdAsync(createPaymentDto.BookingId);
-                if (booking == null)
-                    throw new KeyNotFoundException("Booking not found.");
-                if (booking.UserId != userId)
-                    throw new UnauthorizedAccessException("You are not authorized to pay for this booking.");
-                if (booking.TotalAmount != createPaymentDto.Amount)
-                {
-                    _logger.LogWarning("Amount mismatch for BookingId: {BookingId}. Expected: {ExpectedAmount}, Provided: {ProvidedAmount} by User: {UserId}", createPaymentDto.BookingId, booking.TotalAmount, createPaymentDto.Amount, userId);
-                    // Do NOT trust client-provided amount; always charge the booking total.
-                }
-                if (booking.Status != BookingStatus.Pending)
-                    throw new InvalidOperationException("Booking is not in a valid state for payment.");
-                if (booking.ExpiresAt.HasValue && booking.ExpiresAt.Value <= DateTime.UtcNow)
-                {
-                    // Optionally: Update booking status to Expired
-                    booking.Status = BookingStatus.Expired;
-                    await _unitOfWork.Bookings.UpdateAsync(booking);
-                    await _unitOfWork.SaveChangesAsync();
-
-                    throw new InvalidOperationException("This booking has expired. Please create a new booking.");
-                }
-
-                // Idempotency: if there's already a pending PaymentIntent for this booking, reuse it.
-                var existingPayment = await _unitOfWork.BookingPayments.FirstOrDefaultAsync(bp =>
-                    bp.BookingId == booking.Id &&
-                    bp.Status == PaymentStatus.Pending &&
-                    bp.PaymentIntentId != "");
-
-                var options = new PaymentIntentCreateOptions
-                {
-                    Amount = (long)(booking.TotalAmount * 100), // Convert to smallest currency unit
-                    Currency = createPaymentDto.Currency.ToLowerInvariant(),
-                    PaymentMethodTypes = new List<string> { createPaymentDto.PaymentMethodType },
-                    Metadata = new Dictionary<string, string>
-                    {
-                        { "BookingId", createPaymentDto.BookingId.ToString() }
-                    }
-                };
-                var service = new PaymentIntentService();
-
-                if (existingPayment != null)
-                {
-                    try
-                    {
-                        var existingIntent = await service.GetAsync(existingPayment.PaymentIntentId);
-                        _logger.LogInformation("Reusing existing payment intent. BookingId: {BookingId}, PaymentIntentId: {PaymentIntentId}",
-                            booking.Id, existingIntent.Id);
-
-                        return new CreatePaymentIntentResponseDto
-                        {
-                            PaymentIntentId = existingIntent.Id,
-                            ClientSecret = existingIntent.ClientSecret,
-                            Amount = booking.TotalAmount,
-                            Currency = createPaymentDto.Currency
-                        };
-                    }
-                    catch (StripeException ex)
-                    {
-                        _logger.LogWarning(ex,
-                            "Failed to fetch existing PaymentIntent {PaymentIntentId} for BookingId {BookingId}. Creating a new one.",
-                            existingPayment.PaymentIntentId, booking.Id);
-                        // Fall through to create a new PaymentIntent and update the pending record.
-                    }
-                }
-
-                PaymentIntent paymentIntent = await service.CreateAsync(options);
-
-                // Persist PaymentIntentId for later confirmation/refund workflows
-                if (existingPayment != null)
-                {
-                    existingPayment.Amount = booking.TotalAmount;
-                    existingPayment.Currency = createPaymentDto.Currency;
-                    existingPayment.PaymentIntentId = paymentIntent.Id;
-                    existingPayment.TransactionDate = DateTime.UtcNow;
-                    existingPayment.Status = PaymentStatus.Pending;
-                    await _unitOfWork.BookingPayments.UpdateAsync(existingPayment);
-                }
-                else
-                {
-                    var bookingPayment = new BookingPayment
-                    {
-                        BookingId = booking.Id,
-                        Amount = booking.TotalAmount,
-                        Currency = createPaymentDto.Currency,
-                        PaymentIntentId = paymentIntent.Id,
-                        TransactionDate = DateTime.UtcNow,
-                        Status = PaymentStatus.Pending
-                    };
-                    await _unitOfWork.BookingPayments.AddAsync(bookingPayment);
-                }
-                await _unitOfWork.SaveChangesAsync();
-
-                _logger.LogInformation("Payment intent created and saved. BookingId: {BookingId}, PaymentIntentId: {PaymentIntentId}",
-                    booking.Id, paymentIntent.Id);
-
-                return new CreatePaymentIntentResponseDto
-                {
-                    PaymentIntentId = paymentIntent.Id,
-                    ClientSecret = paymentIntent.ClientSecret,
-                    Amount = booking.TotalAmount,
-                    Currency = createPaymentDto.Currency
-                };
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error occurred while creating payment intent for BookingId: {BookingId} by User: {UserId}", bookingIdForLog, userId);
-                throw;
-            }
+            payment.Status = PaymentStatus.Cancelled;
+            await _unitOfWork.BookingPayments.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
         }
+
+        private StripeClient GetStripeClient()
+        {
+            var key = _configuration["Stripe:SecretKey"];
+            if (string.IsNullOrWhiteSpace(key))
+                throw new InvalidOperationException("Online payments are not configured.");
+            return new StripeClient(key);
+        }
+
+        private static long ToMinorUnits(decimal amount) => decimal.ToInt64(decimal.Round(amount * 100, 0, MidpointRounding.AwayFromZero));
 
         public async Task<bool> RefundPaymentAsync(RefundPaymentRequestDto refundPaymentDto)
         {
@@ -342,7 +219,7 @@ namespace CinemaVerse.Services.Implementations.User
                     throw new InvalidOperationException($"Refund amount does not match the payment amount. Expected: {bookingPayment.Amount}, Provided: {refundPaymentDto.RefundAmount}.");
 
                 // 6. Get PaymentIntent from Stripe to verify it exists and is succeeded
-                var paymentIntentService = new PaymentIntentService();
+                var paymentIntentService = new PaymentIntentService(GetStripeClient());
                 PaymentIntent paymentIntent;
                 try
                 {
@@ -359,7 +236,7 @@ namespace CinemaVerse.Services.Implementations.User
                     throw new InvalidOperationException($"Cannot refund payment. Payment status is not succeeded. Current status: {paymentIntent.Status}.");
 
                 // 7. Validate amount and currency match
-                var paymentAmountInCents = (long)(bookingPayment.Amount * 100);
+                var paymentAmountInCents = ToMinorUnits(bookingPayment.Amount);
                 if (paymentIntent.Amount != paymentAmountInCents)
                     throw new InvalidOperationException("Payment amount does not match the booking payment amount.");
 
@@ -369,7 +246,7 @@ namespace CinemaVerse.Services.Implementations.User
                 // 8. Create refund in Stripe (CRITICAL: This happens BEFORE database update)
                 // If Stripe refund succeeds but database update fails, the refund is already processed
                 // This is acceptable because the refund is the desired outcome
-                var refundService = new RefundService();
+                var refundService = new RefundService(GetStripeClient());
                 var refundOptions = new RefundCreateOptions
                 {
                     PaymentIntent = refundPaymentDto.PaymentIntentId,
@@ -380,7 +257,10 @@ namespace CinemaVerse.Services.Implementations.User
                 Refund refund;
                 try
                 {
-                    refund = await refundService.CreateAsync(refundOptions);
+                    refund = await refundService.CreateAsync(refundOptions, new RequestOptions { IdempotencyKey = $"cinemaverse-refund-{refundPaymentDto.PaymentIntentId}" });
+                    if (refund.Status is not ("succeeded" or "pending"))
+                        throw new InvalidOperationException("The payment provider could not accept the refund.");
+
                     _logger.LogInformation("Refund created in Stripe. RefundId: {RefundId}, Amount: {Amount} {Currency} for BookingId: {BookingId}",
                         refund.Id, refundPaymentDto.RefundAmount, bookingPayment.Currency, refundPaymentDto.BookingId);
                 }
@@ -409,62 +289,23 @@ namespace CinemaVerse.Services.Implementations.User
             }
         }
 
-        public async Task<bool> RefundPaymentForUserAsync(int userId, RefundPaymentRequestDto refundPaymentDto)
+        public async Task<bool> RefundPaymentForUserAsync(int userId, RefundPaymentRequestDto request)
         {
-            await _unitOfWork.BeginTransactionAsync();
-            try
-            {
-                _logger.LogInformation("Processing refund for UserId: {UserId}, BookingId: {BookingId}", userId, refundPaymentDto.BookingId);
+            var booking = await _unitOfWork.Bookings.GetCheckoutBookingAsync(request.BookingId);
+            var payment = booking?.BookingPayments.SingleOrDefault(item => item.PaymentIntentId == request.PaymentIntentId);
+            if (booking == null || booking.UserId != userId || payment == null)
+                throw new KeyNotFoundException("Booking payment not found.");
+            if (payment.Amount != request.RefundAmount)
+                throw new ArgumentException("Refund amount does not match the booking payment.");
+            if (booking.Status == BookingStatus.Cancelled && payment.Status == PaymentStatus.Cancelled)
+                return true;
+            if (payment.Status != PaymentStatus.Completed)
+                throw new InvalidOperationException("Only completed payments can be refunded.");
 
-                // Validate userId
-                if (userId <= 0)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentException("User ID must be a positive integer.", nameof(userId));
-                }
-
-                // Validate refundPaymentDto
-                if (refundPaymentDto == null)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new ArgumentNullException(nameof(refundPaymentDto), "RefundPaymentRequestDto cannot be null.");
-                }
-
-                // Validate that the booking belongs to the user
-                var booking = await _unitOfWork.Bookings.GetByIdAsync(refundPaymentDto.BookingId);
-                if (booking == null)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new KeyNotFoundException("Booking not found.");
-                }
-
-                if (booking.UserId != userId)
-                {
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new UnauthorizedAccessException("You are not authorized to refund this payment.");
-                }
-
-                // Call the existing RefundPaymentAsync method (it doesn't manage transactions)
-                var result = await RefundPaymentAsync(refundPaymentDto);
-
-                if (!result)
-                {
-                    _logger.LogError("Failed to process refund for BookingId {BookingId} for UserId {UserId}", refundPaymentDto.BookingId, userId);
-                    await _unitOfWork.RollbackTransactionAsync();
-                    throw new InvalidOperationException("Failed to process refund.");
-                }
-
-                await _unitOfWork.CommitTransactionAsync();
-                _logger.LogInformation("Successfully processed refund for UserId: {UserId}, BookingId: {BookingId}", userId, refundPaymentDto.BookingId);
-                return result;
-            }
-            catch (Exception ex)
-            {
-                await _unitOfWork.RollbackTransactionAsync();
-                _logger.LogError(ex, "Error processing refund for UserId: {UserId}, BookingId: {BookingId}", userId, refundPaymentDto?.BookingId);
-                throw;
-            }
+            var bookingService = _serviceProvider.GetRequiredService<IBookingService>();
+            return await bookingService.CancelUserBookingAsync(userId, booking.Id);
         }
+
         public async Task<PagedResultDto<PaymentDetailsResponseDto>> GetUserPaymentsAsync(int userId, AdminPaymentFilterDto filter)
         {
             try

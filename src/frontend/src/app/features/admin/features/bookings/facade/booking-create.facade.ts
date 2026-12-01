@@ -1,233 +1,83 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, finalize, of, shareReplay } from 'rxjs';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, finalize, of, switchMap, tap } from 'rxjs';
+import { apiError } from '../../../../../core/http/api-error';
+import { Seat } from '../../../../user/user-mangment/feature/movie-booking/interfaces/seat.interface';
+import { SeatSelectionService } from '../../../../user/user-mangment/feature/movie-booking/services/seat-selection.service';
 import { BookingCreateService } from '../services/booking-create.service';
-import type { BookingShowtimeOption, CreateBookingPayload } from '../models/booking-create.model';
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-type BookingFormField = 'customerName' | 'customerEmail' | 'showtime' | 'seats';
 
 @Injectable()
 export class BookingCreateFacade {
   private readonly service = inject(BookingCreateService);
-  private readonly destroyRef = inject(DestroyRef);
-
-  readonly customerName = signal('');
+  private readonly seats = inject(SeatSelectionService);
   readonly customerEmail = signal('');
-  readonly selectedShowtimeId = signal<string | null>(null);
-  readonly selectedSeats = signal<string[]>([]);
-  readonly touched = signal<Record<BookingFormField, boolean>>({
-    customerName: false,
-    customerEmail: false,
-    showtime: false,
-    seats: false,
-  });
-  readonly submitAttempted = signal(false);
+  readonly selectedShowtimeId = signal<number | null>(null);
+  readonly selectedSeats = signal<Seat[]>([]);
+  readonly error = signal<string | null>(null);
+  readonly loadingSeats = signal(false);
   readonly isSubmitting = signal(false);
-
-  readonly showtimes$ = this.service.getShowtimes().pipe(
-    catchError(() => of([] as BookingShowtimeOption[])),
-    shareReplay({ bufferSize: 1, refCount: true }),
-  );
-
-  private readonly showtimes = toSignal(this.showtimes$, {
-    initialValue: [] as BookingShowtimeOption[],
-  });
-
-  readonly selectedShowtime = computed(() => {
-    const id = this.selectedShowtimeId();
-    return this.showtimes().find((item) => item.id === id) ?? null;
-  });
-
-  readonly seatOptions = computed(() => {
-    const showtime = this.selectedShowtime();
-    return showtime ? this.buildSeatOptions(showtime.availableSeats) : [];
-  });
-
-  readonly hasSeatOptions = computed(() => this.seatOptions().length > 0);
-  readonly hasSelectedShowtime = computed(() => !!this.selectedShowtime());
-  readonly selectedShowtimeValue = computed(() => this.selectedShowtimeId() ?? '');
-
-  readonly selectedSeatSet = computed(() => new Set(this.selectedSeats()));
-  readonly pricePerSeat = computed(() => this.selectedShowtime()?.price ?? 0);
-  readonly totalPrice = computed(() => this.selectedSeats().length * this.pricePerSeat());
-
-  readonly totalPriceLabel = computed(() => `$${this.totalPrice().toFixed(2)}`);
-  readonly pricePerSeatLabel = computed(() => `$${this.pricePerSeat().toFixed(2)}`);
-  readonly seatsLabel = computed(() => this.selectedSeats().join(', '));
-
+  readonly showtimes = toSignal(this.service.getShowtimes().pipe(
+    catchError(error => {
+      this.error.set(apiError(error, 'Unable to load showtimes.').message);
+      return of([]);
+    }),
+  ), { initialValue: [] });
+  readonly selectedShowtime = computed(() => this.showtimes().find(item => item.id === this.selectedShowtimeId()));
+  readonly seatOptions = toSignal(toObservable(this.selectedShowtimeId).pipe(
+    tap(() => { this.error.set(null); this.selectedSeats.set([]); }),
+    switchMap(id => {
+      if (!id) return of(undefined);
+      this.loadingSeats.set(true);
+      return this.seats.getHallSeats(id).pipe(
+        catchError(error => {
+          this.error.set(apiError(error, 'Unable to load the seat layout.').message);
+          return of(undefined);
+        }),
+        finalize(() => this.loadingSeats.set(false)),
+      );
+    }),
+  ));
+  readonly selectedSeatSet = computed(() => new Set(this.selectedSeats().map(item => item.seatId)));
   readonly summary = computed(() => {
     const showtime = this.selectedShowtime();
-    const seatCount = this.selectedSeats().length;
-
+    const seats = this.selectedSeats();
+    const format = (amount: number) => new Intl.NumberFormat('en-EG', { style: 'currency', currency: 'EGP' }).format(amount);
     return {
-      customerName: this.customerName().trim() || 'Not provided',
-      customerEmail: this.customerEmail().trim() || 'Not provided',
+      customerEmail: this.customerEmail().trim() || '—',
       showtimeTitle: showtime?.movieTitle ?? 'Select a showtime',
-      showtimeMeta: showtime ? `${showtime.date} · ${showtime.startTime}` : '—',
-      location: showtime ? `${showtime.branchName} · ${showtime.hallName}` : '—',
-      seats: seatCount ? this.seatsLabel() : 'No seats selected',
-      seatCount,
-      pricePerSeat: showtime ? this.pricePerSeatLabel() : '$0.00',
-      totalPrice: this.totalPriceLabel(),
-      hasShowtime: !!showtime,
+      showtimeMeta: showtime ? new Date(showtime.startsAt).toLocaleString() : '—',
+      location: showtime ? [showtime.branchName, showtime.hallName].filter(Boolean).join(' · ') : '—',
+      seats: seats.map(item => item.seatLabel).join(', ') || '—',
+      pricePerSeat: format(showtime?.price ?? 0),
+      totalPrice: format((showtime?.price ?? 0) * seats.length),
     };
   });
+  private readonly submitLifetime = takeUntilDestroyed();
 
-  readonly customerNameError = computed(() => {
-    const value = this.customerName().trim();
-    return value ? '' : 'Customer name is required.';
-  });
-
-  readonly customerEmailError = computed(() => {
-    const value = this.customerEmail().trim();
-    if (!value) {
-      return 'Customer email is required.';
-    }
-
-    return EMAIL_REGEX.test(value) ? '' : 'Enter a valid email address.';
-  });
-
-  readonly showtimeError = computed(() => (this.selectedShowtimeId() ? '' : 'Select a showtime.'));
-  readonly seatsError = computed(() =>
-    this.selectedSeats().length ? '' : 'Select at least one seat.',
-  );
-
-  readonly customerNameInvalid = computed(
-    () => this.shouldShowError('customerName') && !!this.customerNameError(),
-  );
-  readonly customerEmailInvalid = computed(
-    () => this.shouldShowError('customerEmail') && !!this.customerEmailError(),
-  );
-  readonly showtimeInvalid = computed(
-    () => this.shouldShowError('showtime') && !!this.showtimeError(),
-  );
-  readonly seatsInvalid = computed(() => this.shouldShowError('seats') && !!this.seatsError());
-
-  readonly seatSelectionDisabled = computed(() => !this.selectedShowtime() || this.isSubmitting());
-
-  setCustomerName(value: string): void {
-    this.customerName.set(value);
+  toggleSeat(seat: Seat): void {
+    if (this.loadingSeats() || this.isSubmitting()) return;
+    this.selectedSeats.update(current => current.some(item => item.seatId === seat.seatId)
+      ? current.filter(item => item.seatId !== seat.seatId)
+      : [...current, seat]);
   }
 
-  setCustomerEmail(value: string): void {
-    this.customerEmail.set(value);
-  }
-
-  selectShowtime(id: string): void {
-    this.selectedShowtimeId.set(id || null);
-    this.selectedSeats.set([]);
-    this.markTouched('showtime');
-  }
-
-  toggleSeat(seat: string): void {
-    if (this.seatSelectionDisabled()) {
+  submit(onCreated: () => void): void {
+    const customerEmail = this.customerEmail().trim();
+    const movieShowTimeId = this.selectedShowtimeId();
+    const seatIds = this.selectedSeats().map(seat => seat.seatId);
+    if (this.isSubmitting() || !movieShowTimeId || this.loadingSeats()) return;
+    if (!seatIds.length) {
+      this.error.set('Select at least one seat.');
       return;
     }
-
-    this.selectedSeats.update((current) =>
-      current.includes(seat) ? current.filter((item) => item !== seat) : [...current, seat],
-    );
-    this.markTouched('seats');
-  }
-
-  markTouched(field: BookingFormField): void {
-    this.touched.update((current) => ({ ...current, [field]: true }));
-  }
-
-  submit(): void {
-    this.submitAttempted.set(true);
-    this.touchAll();
-
-    if (this.isSubmitting() || this.isInvalid()) {
-      return;
-    }
-
-    const showtimeId = this.selectedShowtimeId();
-    if (!showtimeId) {
-      return;
-    }
-
-    const payload: CreateBookingPayload = {
-      customerName: this.customerName().trim(),
-      customerEmail: this.customerEmail().trim(),
-      showtimeId,
-      seats: this.selectedSeats(),
-    };
-
+    this.error.set(null);
     this.isSubmitting.set(true);
-
-    this.service
-      .createBooking(payload)
-      .pipe(
-        finalize(() => this.isSubmitting.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: () => this.resetForm(),
-        error: () => {
-          this.submitAttempted.set(true);
-        },
-      });
-  }
-
-  private shouldShowError(field: BookingFormField): boolean {
-    const touched = this.touched();
-    return touched[field] || this.submitAttempted();
-  }
-
-  private isInvalid(): boolean {
-    return !!(
-      this.customerNameError() ||
-      this.customerEmailError() ||
-      this.showtimeError() ||
-      this.seatsError()
-    );
-  }
-
-  private touchAll(): void {
-    this.touched.set({
-      customerName: true,
-      customerEmail: true,
-      showtime: true,
-      seats: true,
+    this.service.createBooking({ customerEmail, movieShowTimeId, seatIds }).pipe(
+      this.submitLifetime,
+      finalize(() => this.isSubmitting.set(false)),
+    ).subscribe({
+      next: onCreated,
+      error: error => this.error.set(apiError(error, error instanceof Error ? error.message : 'Unable to create this booking.').message),
     });
-  }
-
-  private resetForm(): void {
-    this.customerName.set('');
-    this.customerEmail.set('');
-    this.selectedShowtimeId.set(null);
-    this.selectedSeats.set([]);
-    this.submitAttempted.set(false);
-    this.touched.set({
-      customerName: false,
-      customerEmail: false,
-      showtime: false,
-      seats: false,
-    });
-  }
-
-  private buildSeatOptions(count: number): string[] {
-    if (count <= 0) {
-      return [];
-    }
-
-    const seatsPerRow = 8;
-    const rows = Math.ceil(count / seatsPerRow);
-    const options: string[] = [];
-
-    for (let row = 0; row < rows; row += 1) {
-      const rowLabel = String.fromCharCode(65 + row);
-      for (let seat = 1; seat <= seatsPerRow; seat += 1) {
-        if (options.length >= count) {
-          return options;
-        }
-        options.push(`${rowLabel}${seat}`);
-      }
-    }
-
-    return options;
   }
 }

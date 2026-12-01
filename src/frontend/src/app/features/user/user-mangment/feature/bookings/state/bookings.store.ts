@@ -56,13 +56,13 @@ export class BookingsStore {
   );
   readonly expiredBookings = computed(() => this._bookings().filter((b) => b.status === 'Expired'));
 
-  loadBookings(userId: number): void {
+  loadBookings(): void {
     this.clearError();
     this.setLoading(true);
     const filters = this._filters();
 
     this.bookingsService
-      .getBookings(userId, filters)
+      .getBookings(filters)
       .pipe(
         tap((response) => {
           this._bookings.set(response.items);
@@ -116,13 +116,13 @@ export class BookingsStore {
       .subscribe();
   }
 
-  loadUserTickets(userId: number): void {
+  loadUserTickets(): void {
     this.clearError();
     this.setLoading(true);
     const filters = this._ticketFilters();
 
     this.ticketsService
-      .getUserTickets(userId, filters)
+      .getUserTickets(filters)
       .pipe(
         tap((response) => this._tickets.set(response.items)),
         catchError((error) => {
@@ -135,12 +135,12 @@ export class BookingsStore {
       .subscribe();
   }
 
-  loadTicket(userId: number, ticketId: number): void {
+  loadTicket(ticketId: number): void {
     this.clearError();
     this.setLoading(true);
 
     this.ticketsService
-      .getTicketById(userId, ticketId)
+      .getTicketById(ticketId)
       .pipe(
         tap((ticket) => this._selectedTicket.set(ticket)),
         catchError((error) => {

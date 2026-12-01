@@ -1,9 +1,11 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
+import { apiError } from '../../../../../core/http/api-error';
 import {
   catchError,
   debounceTime,
   finalize,
+  forkJoin,
   map,
   merge,
   of,
@@ -49,6 +51,7 @@ type BookingModal = 'view' | 'update' | null;
 @Injectable({ providedIn: 'root' })
 export class BookingsFacade {
   private readonly bookingsService = inject(BookingsService);
+  private readonly reloadRequests = new Subject<void>();
   private readonly statusUpdateRequests = new Subject<BookingStatusUpdateRequest>();
 
   readonly filters = signal<BookingsFilters>(DEFAULT_FILTERS);
@@ -61,6 +64,8 @@ export class BookingsFacade {
     total: this.total(),
   }));
   readonly loading = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly statusError = signal<string | null>(null);
   readonly stats = signal<BookingsStats>(DEFAULT_STATS);
 
   readonly selectedBooking = signal<Booking | null>(null);
@@ -80,31 +85,38 @@ export class BookingsFacade {
   private readonly query$ = toObservable(this.query).pipe(debounceTime(350));
 
   private readonly statusRefresh$ = this.statusUpdateRequests.pipe(
-    tap(() => this.statusSaving.set(true)),
+    tap(() => {
+      this.statusSaving.set(true);
+      this.statusError.set(null);
+    }),
     switchMap((request) =>
       this.bookingsService.updateBookingStatus(request.id, { status: request.status }).pipe(
         tap(() => {
           this.closeModal();
         }),
-        catchError(() => of(null)),
+        catchError(error => {
+          this.statusError.set(apiError(error, 'Unable to update the booking status.').message);
+          return of(null);
+        }),
         finalize(() => this.statusSaving.set(false)),
       ),
     ),
     map(() => this.query()),
   );
 
-  readonly bookings$ = merge(this.query$, this.statusRefresh$).pipe(
+  readonly bookings$ = merge(this.query$, this.statusRefresh$, this.reloadRequests.pipe(map(() => this.query()))).pipe(
     startWith(this.query()),
-    tap(() => this.loading.set(true)),
+    tap(() => {
+      this.loading.set(true);
+      this.error.set(null);
+    }),
     switchMap((query) =>
-      this.bookingsService.getBookings(query).pipe(
-        catchError(() =>
-          of({
-            items: [],
-            total: 0,
-            stats: DEFAULT_STATS,
-          }),
-        ),
+      forkJoin({ list: this.bookingsService.getBookings(query), summary: this.bookingsService.getSummary() }).pipe(
+        map(({ list, summary }) => ({ ...list, stats: summary })),
+        catchError(error => {
+          this.error.set(apiError(error, 'Unable to load bookings.').message);
+          return of({ items: [], total: 0, stats: this.stats() });
+        }),
         finalize(() => this.loading.set(false)),
       ),
     ),
@@ -142,6 +154,7 @@ export class BookingsFacade {
   }
 
   openModal(modal: Exclude<BookingModal, null>, booking?: Booking): void {
+    this.statusError.set(null);
     if (booking) {
       this.selectedBooking.set(booking);
     }
@@ -165,6 +178,24 @@ export class BookingsFacade {
     }
 
     this.statusUpdateRequests.next({ id: booking.id, status });
+  }
+
+  refresh(): void {
+    this.reloadRequests.next();
+  }
+
+  exportBookings(): void {
+    this.bookingsService.exportBookings(this.query()).subscribe({
+      next: file => {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'cinemaverse-bookings.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      },
+      error: error => this.error.set(apiError(error, 'Unable to export bookings.').message),
+    });
   }
 
   private resetPage(): void {

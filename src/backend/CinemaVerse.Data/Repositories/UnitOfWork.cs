@@ -72,21 +72,9 @@ namespace CinemaVerse.Data.Repositories
         {
             if (_transaction is null)
                 return;
-            try
-            {
-                await _transaction.CommitAsync();
-            }
-            catch (Exception ex)
-            {
-                await RollbackTransactionAsync();
-                _loggerFactory.CreateLogger<UnitOfWork>().LogError(ex, "Failed to commit transaction");
-                throw;
-            }
-            finally
-            {
-                await _transaction.DisposeAsync();
-                _transaction = null;
-            }
+            await _transaction.CommitAsync();
+            await _transaction.DisposeAsync();
+            _transaction = null;
         }
 
         public async ValueTask DisposeAsync()

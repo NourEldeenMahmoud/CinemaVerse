@@ -9,6 +9,8 @@ namespace CinemaVerse.Services.DTOs.Movie.Requests
         public string? SearchTerm { get; set; }
         [Range(1, int.MaxValue, ErrorMessage = "Genre ID must be greater than 0")]
         public int? GenreId { get; set; }
+        [StringLength(100)]
+        public string? Genre { get; set; }
         public MovieAgeRating? AgeRating { get; set; }
         public DateOnly? ReleaseDateFrom { get; set; }
         public DateOnly? ReleaseDateTo { get; set; }

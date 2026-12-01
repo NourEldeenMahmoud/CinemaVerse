@@ -9,7 +9,8 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { API_BASE_URL } from '../../../../../../../core/config/api.config';
+import { apiAssetUrl } from '../../../../../../../core/config/api.config';
+import { toDataURL } from 'qrcode';
 import { AuthStateService } from '../../../../../../../core/auth/services/auth-state.service';
 import { TicketQrComponent } from '../../components/ticket-qr/ticket-qr.component';
 import { TicketSkeletonComponent } from '../../components/ticket-skeleton/ticket-skeleton.component';
@@ -42,12 +43,7 @@ export class TicketViewPage implements OnInit {
       return '';
     }
 
-    const poster = ticket.moviePoster;
-    if (poster.startsWith('http://') || poster.startsWith('https://')) {
-      return poster;
-    }
-
-    return `${API_BASE_URL}${poster}`;
+    return apiAssetUrl(ticket.moviePoster);
   });
 
   readonly showDate = computed(() => {
@@ -98,7 +94,7 @@ export class TicketViewPage implements OnInit {
     }
 
     this.store.clearSelection();
-    this.store.loadTicket(userId, ticketId);
+    this.store.loadTicket(ticketId);
   }
 
   onBackToBooking(): void {
@@ -115,62 +111,41 @@ export class TicketViewPage implements OnInit {
     window.print();
   }
 
-  onDownloadTicket(): void {
+  async onDownloadTicket(): Promise<void> {
     const ticket = this.ticket();
-    const bookingId = this.bookingId();
+    if (!ticket) return;
 
-    if (!ticket) {
-      return;
+    const printable = document.implementation.createHTMLDocument(`Ticket ${ticket.ticketNumber}`);
+    const heading = printable.createElement('h1');
+    heading.textContent = ticket.movieName;
+    printable.body.append(heading);
+    const fields = {
+      'Ticket #': ticket.ticketNumber,
+      'Booking ID': String(this.bookingId() ?? '—'),
+      Branch: ticket.branchName,
+      Hall: `${ticket.hallNumber} (${ticket.hallType})`,
+      Date: this.showDate(),
+      Time: this.showTime(),
+      Seat: ticket.seatLabel,
+      Duration: this.durationText(),
+      Status: ticket.status,
+    };
+    for (const [label, value] of Object.entries(fields)) {
+      const row = printable.createElement('p');
+      row.textContent = `${label}: ${value}`;
+      printable.body.append(row);
     }
 
-    const title = `Ticket ${ticket.ticketNumber}`;
-    const printableHtml = `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>${title}</title>
-  <style>
-    body { font-family: Arial, Helvetica, sans-serif; padding: 24px; background: #111; color: #fff; }
-    .card { max-width: 760px; border: 1px solid #333; border-radius: 14px; margin: 0 auto; overflow: hidden; background: #1a1a1a; }
-    .row { display: flex; gap: 20px; padding: 20px; }
-    .col { flex: 1; }
-    h1 { margin: 0 0 10px; font-size: 22px; }
-    p { margin: 6px 0; color: #ddd; }
-    strong { color: #fff; }
-    img.poster { width: 100%; border-radius: 10px; max-width: 280px; }
-    .qr { width: 190px; height: 190px; background: #fff; color: #111; display: grid; place-items: center; border-radius: 8px; font-size: 12px; text-align: center; padding: 10px; }
-    @media print { body { background: #fff; color: #000; } .card { border-color: #ccc; background: #fff; } p { color: #333; } }
-  </style>
-</head>
-<body>
-  <article class="card">
-    <div class="row">
-      <div class="col">
-        <h1>${ticket.movieName}</h1>
-        <p><strong>Branch:</strong> ${ticket.branchName}</p>
-        <p><strong>Hall:</strong> ${ticket.hallNumber} (${ticket.hallType})</p>
-        <p><strong>Date:</strong> ${this.showDate()}</p>
-        <p><strong>Time:</strong> ${this.showTime()}</p>
-        <p><strong>Seat:</strong> ${ticket.seatLabel}</p>
-        <p><strong>Duration:</strong> ${this.durationText()}</p>
-      </div>
-      <div class="col">
-        <p><strong>Booking ID:</strong> ${bookingId ?? '—'}</p>
-        <p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p>
-        <p><strong>Status:</strong> ${ticket.status}</p>
-        <div class="qr">QR Token<br/>${ticket.qrToken}</div>
-      </div>
-    </div>
-  </article>
-</body>
-</html>`;
-
-    const blob = new Blob([printableHtml], { type: 'text/html;charset=utf-8' });
-    const fileUrl = URL.createObjectURL(blob);
+    const image = printable.createElement('img');
+    image.alt = 'Ticket QR code';
+    image.src = await toDataURL(ticket.qrToken, { width: 220, margin: 2 });
+    printable.body.append(image);
+    const file = new Blob(['<!doctype html>', printable.documentElement.outerHTML], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(file);
     const link = document.createElement('a');
-    link.href = fileUrl;
+    link.href = url;
     link.download = `ticket-${ticket.ticketNumber}.html`;
     link.click();
-    URL.revokeObjectURL(fileUrl);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 }

@@ -1,3 +1,4 @@
+import { apiAssetUrl } from '../../../../../../core/config/api.config';
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MovieMediaService } from '../../services/movie-media.service';
@@ -14,7 +15,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
         <span class="material-symbols-outlined poster-upload-icon">hourglass_empty</span>
         <p class="poster-upload-text">Uploading...</p>
       } @else if (posterUrl()) {
-        <img [src]="posterUrl()" alt="Poster" class="poster-preview-img" />
+        <img [src]="resolveAsset(posterUrl())" alt="Poster" class="poster-preview-img" />
       } @else {
         <span class="material-symbols-outlined poster-upload-icon">movie</span>
         <p class="poster-upload-text">Click to upload poster</p>
@@ -38,6 +39,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
   `],
 })
 export class PosterUploadComponent {
+  protected readonly resolveAsset = apiAssetUrl;
   private readonly mediaService = inject(MovieMediaService);
 
   readonly posterUrl = input<string>('');

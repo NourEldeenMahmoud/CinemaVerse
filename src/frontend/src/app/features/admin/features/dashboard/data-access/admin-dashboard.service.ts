@@ -1,5 +1,5 @@
-import { Injectable } from '@angular/core';
-import { catchError, forkJoin, map, Observable, of } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { map, shareReplay } from 'rxjs';
 import { ApiClientService } from '../../../../../core/http/api-client.service';
 
 export interface KpiData {
@@ -16,122 +16,50 @@ export interface ChartSeriesData {
   data: number[];
 }
 
-export interface AdminDashboardSummaryResponse {
-  totalRevenue?: number;
-  totalBookings?: number;
-  activeUsers?: number;
-  occupancyRate?: number;
+interface DashboardSummary {
+  totalRevenue: number;
+  totalBookings: number;
+  activeUsers: number;
+  occupancyRate: number;
+  totalRevenueChangePercent: number | null;
+  totalBookingsChangePercent: number | null;
+  activeUsersChangePercent: number | null;
+  occupancyRateChangePercent: number | null;
+  monthlyRevenue: Record<string, number>;
+  weeklyBookings: Record<string, number>;
 }
-
-type TimeseriesMetrics = Record<string, number>;
-type ChartSeriesApiResponse = ChartSeriesData | TimeseriesMetrics;
 
 @Injectable({ providedIn: 'root' })
 export class AdminDashboardService {
-  constructor(private readonly apiClient: ApiClientService) {}
+  private readonly api = inject(ApiClientService);
+  private readonly summary = this.api.get<DashboardSummary>('/api/admin/dashboard').pipe(
+    shareReplay({ bufferSize: 1, refCount: true }),
+  );
+  private readonly currency = new Intl.NumberFormat('en-EG', { style: 'currency', currency: 'EGP' });
 
-  getDashboardKpis(): Observable<KpiData[]> {
-    return forkJoin({
-      totalRevenue: this.getTotalRevenue().pipe(catchError(() => of(0))),
-      totalBookings: this.getTotalBookings().pipe(catchError(() => of(0))),
-      activeUsers: this.getActiveUsers().pipe(catchError(() => of(0))),
-      occupancyRate: this.getOccupancyRate().pipe(catchError(() => of(0))),
-    }).pipe(
-      map(({ totalRevenue, totalBookings, activeUsers, occupancyRate }): KpiData[] => [
-        {
-          title: 'Total Revenue',
-          value: this.formatCurrency(totalRevenue),
-          icon: 'payments',
-          subtitle: 'Admin API · /api/admin/dashboard/total-revenue',
-        },
-        {
-          title: 'Total Bookings',
-          value: this.formatCount(totalBookings),
-          icon: 'confirmation_number',
-          subtitle: 'Admin API · /api/admin/dashboard/total-bookings',
-        },
-        {
-          title: 'Active Users',
-          value: this.formatCount(activeUsers),
-          icon: 'group',
-          subtitle: 'Admin API · /api/admin/dashboard/active-users',
-        },
-        {
-          title: 'Occupancy Rate',
-          value: this.formatPercentage(occupancyRate),
-          icon: 'chair',
-          subtitle: 'Admin API · /api/admin/dashboard/occupancy-rate',
-        },
-      ]),
-    );
+  getDashboardKpis() {
+    return this.summary.pipe(map(summary => [
+      this.kpi('Total Revenue', this.currency.format(summary.totalRevenue), 'payments', summary.totalRevenueChangePercent),
+      this.kpi('Total Bookings', summary.totalBookings.toLocaleString(), 'confirmation_number', summary.totalBookingsChangePercent),
+      this.kpi('Active Users', summary.activeUsers.toLocaleString(), 'group', summary.activeUsersChangePercent),
+      this.kpi('Occupancy Rate', `${summary.occupancyRate.toFixed(1)}%`, 'chair', summary.occupancyRateChangePercent),
+    ]));
   }
 
-  getDashboardSummary(): Observable<AdminDashboardSummaryResponse> {
-    return this.apiClient.get<AdminDashboardSummaryResponse>('/api/admin/dashboard');
+  getMonthlyRevenue() {
+    return this.summary.pipe(map(summary => this.chartSeries(summary.monthlyRevenue)));
   }
 
-  getTotalRevenue(): Observable<number> {
-    return this.apiClient.get<number>('/api/admin/dashboard/total-revenue');
+  getWeeklyBookings() {
+    return this.summary.pipe(map(summary => this.chartSeries(summary.weeklyBookings)));
   }
 
-  getTotalBookings(): Observable<number> {
-    return this.apiClient.get<number>('/api/admin/dashboard/total-bookings');
+  private kpi(title: string, value: string, icon: string, change: number | null): KpiData {
+    const trendType = change === null || change === 0 ? 'neutral' : change > 0 ? 'up' : 'down';
+    return { title, value, icon, trendType, trend: change === null ? undefined : `${change}%` };
   }
 
-  getActiveUsers(): Observable<number> {
-    return this.apiClient.get<number>('/api/admin/dashboard/active-users');
-  }
-
-  getOccupancyRate(): Observable<number> {
-    return this.apiClient.get<number>('/api/admin/dashboard/occupancy-rate');
-  }
-
-  getMonthlyRevenue(): Observable<ChartSeriesData> {
-    return this.apiClient
-      .get<ChartSeriesApiResponse>('/api/admin/dashboard/monthly-revenue')
-      .pipe(map((response) => this.toChartSeriesData(response)));
-  }
-
-  getWeeklyBookings(): Observable<ChartSeriesData> {
-    return this.apiClient
-      .get<ChartSeriesApiResponse>('/api/admin/dashboard/weekly-bookings')
-      .pipe(map((response) => this.toChartSeriesData(response)));
-  }
-
-  private formatCurrency(value: number): string {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 0,
-    }).format(value);
-  }
-
-  private formatCount(value: number): string {
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
-  }
-
-  private formatPercentage(value: number): string {
-    return `${value.toFixed(1)}%`;
-  }
-
-  private toChartSeriesData(response: ChartSeriesApiResponse): ChartSeriesData {
-    if (this.isChartSeriesData(response)) {
-      return response;
-    }
-
-    const entries = Object.entries(response);
-    return {
-      labels: entries.map(([label]) => label),
-      data: entries.map(([, value]) => value),
-    };
-  }
-
-  private isChartSeriesData(value: ChartSeriesApiResponse): value is ChartSeriesData {
-    if (typeof value !== 'object' || value === null) {
-      return false;
-    }
-
-    const candidate = value as Partial<ChartSeriesData>;
-    return Array.isArray(candidate.labels) && Array.isArray(candidate.data);
+  private chartSeries(values: Record<string, number>): ChartSeriesData {
+    return { labels: Object.keys(values), data: Object.values(values) };
   }
 }

@@ -75,6 +75,7 @@ export interface TicketsTableRow {
  * Extended ticket view data for modal display
  */
 export interface TicketViewData {
+  qrToken?: string;
   id: string;
   ticketNumber: string;
   movie: string;
@@ -86,7 +87,7 @@ export interface TicketViewData {
   duration: string;
   price: string;
   bookingId: string;
-  bookingStatus: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+  bookingStatus: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | '—';
   ticketStatus: TicketStatus;
   customerName: string;
   customerInitials: string;

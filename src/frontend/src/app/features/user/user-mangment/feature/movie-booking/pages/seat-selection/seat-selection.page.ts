@@ -7,20 +7,19 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
-import { finalize } from 'rxjs/operators';
+import { finalize, switchMap, throwError } from 'rxjs';
 
-import { BookingStateService } from '../../state/booking-state.service';
+import { MovieDetailService } from '../../../movie-detail/services/movie-detail.service';
+import { apiError } from '../../../../../../../core/http/api-error';
 import { SeatSelectionService } from '../../services/seat-selection.service';
 import { BookingService } from '../../services/booking.service';
-import { AuthService } from '../../../../../../../core/auth/services/auth.service';
-import { AuthStateService } from '../../../../../../../core/auth/services/auth-state.service';
 import {
   Seat,
   HallSeatsResponse,
   MovieInfo,
   ShowtimeInfo,
-  CreateBookingResponse,
 } from '../../interfaces/seat.interface';
 import { ScreenHeaderComponent } from '../../components/screen-header/screen-header.component';
 import { SeatLegendComponent } from '../../components/seat-legend/seat-legend.component';
@@ -96,6 +95,9 @@ import { ContinueButtonComponent } from '../../components/continue-button/contin
                 [showtime]="showtimeInfo()"
               />
 
+              @if (submissionError(); as message) {
+                <p role="alert">{{ message }}</p>
+              }
               <app-continue-button
                 [disabled]="selectedSeats().length === 0 || isSubmitting()"
                 [loading]="isSubmitting()"
@@ -238,11 +240,9 @@ import { ContinueButtonComponent } from '../../components/continue-button/contin
 export class SeatSelectionPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly bookingState = inject(BookingStateService);
+  private readonly movieService = inject(MovieDetailService);
   private readonly seatSelectionService = inject(SeatSelectionService);
   private readonly bookingService = inject(BookingService);
-  private readonly authService = inject(AuthService);
-  private readonly authState = inject(AuthStateService);
 
   readonly hallSeats = signal<HallSeatsResponse | null>(null);
   readonly loading = signal(false);
@@ -250,40 +250,35 @@ export class SeatSelectionPage implements OnInit {
   readonly selectedSeats = signal<Seat[]>([]);
   readonly isSubmitting = signal(false);
 
-  readonly movieInfo = this.bookingState.movie;
-  readonly showtimeInfo = this.bookingState.selectedShowtime;
+  readonly movieInfo = signal<MovieInfo | null>(null);
+  readonly showtimeInfo = signal<ShowtimeInfo | null>(null);
+  readonly submissionError = signal<string | null>(null);
 
   readonly ticketPrice = computed(() => {
     return this.showtimeInfo()?.ticketPrice ?? 0;
   });
 
   ngOnInit(): void {
-    const showtime = this.bookingState.selectedShowtime();
-    if (showtime) {
-      this.fetchHallSeats(showtime.movieShowTimeId);
-    } else {
-      const idParam = this.route.snapshot.paramMap.get('id');
-      if (idParam) {
-        this.fetchHallSeats(Number(idParam));
-      } else {
-        this.error.set('No showtime selected. Please go back and select a showtime.');
-      }
+    const movieId = Number(this.route.snapshot.paramMap.get('id') ?? this.route.parent?.snapshot.paramMap.get('id'));
+    const showtimeId = Number(this.route.snapshot.queryParamMap.get('showtimeId'));
+    if (!Number.isInteger(movieId) || !Number.isInteger(showtimeId) || movieId <= 0 || showtimeId <= 0) {
+      this.error.set('Go back to the movie and select an available showtime.');
+      return;
     }
-  }
 
-  fetchHallSeats(movieShowTimeId: number): void {
     this.loading.set(true);
-    this.error.set(null);
-
-    this.seatSelectionService.getHallSeats(movieShowTimeId).subscribe({
-      next: (response) => {
-        this.hallSeats.set(response);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.error.set('Failed to load seat layout. Please try again.');
-        this.loading.set(false);
-      },
+    this.movieService.getMovieDetail(movieId).pipe(
+      switchMap(movie => {
+        const showtime = movie.showTimes.find(item => item.movieShowTimeId === showtimeId);
+        if (!showtime) return throwError(() => new Error('This showtime is no longer available.'));
+        this.movieInfo.set(movie);
+        this.showtimeInfo.set(showtime);
+        return this.seatSelectionService.getHallSeats(showtimeId);
+      }),
+      finalize(() => this.loading.set(false)),
+    ).subscribe({
+      next: hall => this.hallSeats.set(hall),
+      error: error => this.error.set(apiError(error, 'This showtime or seat layout is no longer available.').message),
     });
   }
 
@@ -299,69 +294,32 @@ export class SeatSelectionPage implements OnInit {
   }
 
   onContinue(): void {
-    if (this.isSubmitting()) {
-      return;
-    }
-
-    console.log('[SeatSelectionPage] onContinue() called');
-    console.log('[SeatSelectionPage] selectedSeats:', this.selectedSeats());
-    console.log('[SeatSelectionPage] selectedSeats.length:', this.selectedSeats().length);
-
-    const seats = this.selectedSeats();
-    if (seats.length === 0) {
-      console.log('[SeatSelectionPage] No seats selected, returning early');
-      return;
-    }
-
     const showtime = this.showtimeInfo();
-    if (!showtime) {
-      console.log('[SeatSelectionPage] No showtime selected, returning early');
-      this.error.set('No showtime selected. Please go back and select a showtime.');
-      return;
-    }
-
-    console.log('[SeatSelectionPage] Checking auth state...');
-    console.log('[SeatSelectionPage] authState.currentUserValue:', this.authState.currentUserValue);
-    console.log(
-      '[SeatSelectionPage] authState.isAuthenticatedValue:',
-      this.authState.isAuthenticatedValue,
-    );
-
-    const currentUser = this.authState.currentUserValue;
-    if (!currentUser?.id) {
-      console.log('[SeatSelectionPage] FAILED: currentUser is null or has no id');
-      console.log('[SeatSelectionPage] currentUser:', currentUser);
-      console.log('[SeatSelectionPage] currentUser?.id:', currentUser?.id);
-      this.error.set('User not authenticated. Please log in again.');
-      return;
-    }
-
-    console.log('[SeatSelectionPage] Auth check passed, currentUser.id:', currentUser.id);
-
-    const userId = Number(currentUser.id);
-    const seatIds = seats.map((s) => s.seatId);
-
-    this.bookingState.setSelectedSeats(seats);
-    this.bookingState.setTicketPrice(this.ticketPrice());
+    const movie = this.movieInfo();
+    const seatIds = this.selectedSeats().map(seat => seat.seatId);
+    if (this.isSubmitting() || !showtime || !movie || !seatIds.length) return;
 
     this.isSubmitting.set(true);
-
-    this.bookingService
-      .createBooking({ userId, movieShowTimeId: showtime.movieShowTimeId, seatIds })
-      .pipe(finalize(() => this.isSubmitting.set(false)))
-      .subscribe({
-        next: (response: CreateBookingResponse) => {
-          this.bookingState.setBookingId(response.bookingId);
-          this.bookingState.setUserId(userId);
-
-          const movieId = this.movieInfo()?.movieId;
-          if (movieId) {
-            this.router.navigate(['/movie-booking', movieId, 'payment']);
-          }
-        },
-        error: () => {
-          this.error.set('Failed to create booking. Please try again.');
-        },
-      });
+    this.submissionError.set(null);
+    this.bookingService.createBooking({ movieShowTimeId: showtime.movieShowTimeId, seatIds }).pipe(
+      finalize(() => this.isSubmitting.set(false)),
+    ).subscribe({
+      next: booking => void this.router.navigate(['/movie-booking', movie.movieId, 'payment'], {
+        queryParams: { bookingId: booking.bookingId },
+      }),
+      error: error => {
+        this.submissionError.set(apiError(error, 'Failed to create booking. Please try again.').message);
+        if (error instanceof HttpErrorResponse && error.status === 409) {
+          this.seatSelectionService.getHallSeats(showtime.movieShowTimeId).subscribe({
+            next: hall => {
+              const available = new Set(hall.availableSeats.map(seat => seat.seatId));
+              this.hallSeats.set(hall);
+              this.selectedSeats.update(selection => selection.filter(seat => available.has(seat.seatId)));
+            },
+            error: () => this.selectedSeats.set([]),
+          });
+        }
+      },
+    });
   }
 }

@@ -1,4 +1,4 @@
-﻿# Visual Studio
+# Visual Studio
 .vs/
 *.user
 *.suo
@@ -96,3 +96,4 @@ publish_output/
 
 # Local tooling/config
 **/.config/
+/src/backend/CinemaVerse/wwwroot/uploads/

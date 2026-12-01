@@ -49,10 +49,7 @@ export class PaymentComponent {
   readonly loadError = signal<string | null>(null);
 
   private readonly payments = signal<PaymentRow[]>([]);
-  private readonly moneyFormatter = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  });
+
 
   readonly filteredPayments = computed(() => {
     const search = this.searchTerm().trim().toLowerCase();
@@ -86,13 +83,15 @@ export class PaymentComponent {
     const payments = this.filteredPayments();
     const completed = payments.filter((payment) => payment.status === 'COMPLETED');
     const pending = payments.filter((payment) => payment.status === 'PENDING');
-    const revenue = completed.reduce((total, payment) => total + payment.amount, 0);
+    const revenue = new Map<string, number>();
+    for (const payment of completed)
+      revenue.set(payment.currency, (revenue.get(payment.currency) ?? 0) + payment.amount);
 
     return {
       total: payments.length,
       completed: completed.length,
       pending: pending.length,
-      revenue: this.moneyFormatter.format(revenue),
+      revenue: [...revenue].map(([currency, amount]) => this.formatMoney(amount, currency)).join(' · ') || this.formatMoney(0, 'EGP'),
     };
   });
 
@@ -127,9 +126,9 @@ export class PaymentComponent {
     this.loading.set(true);
     this.loadError.set(null);
 
-    this.paymentsService.getPayments({ page: 1, pageSize: 100 }).subscribe({
+    this.paymentsService.getAllPayments().subscribe({
       next: (response) => {
-        const items = (response.items ?? response.data ?? response.results ?? []).map(
+        const items = response.map(
           (item, index) => {
             const status = (item.status ?? 'Pending').toUpperCase() as PaymentStatus;
 
@@ -137,12 +136,12 @@ export class PaymentComponent {
               sourceId: item.paymentId,
               id: item.paymentId ? `pay-${item.paymentId}` : `pay-api-${index + 1}`,
               paymentId: item.paymentId ? `PMT-${item.paymentId}` : `PMT-${44000 + index + 1}`,
-              bookingId: item.bookingId ? `BKG-${item.bookingId}` : 'BKG-â€”',
+              bookingId: item.bookingId ? `BKG-${item.bookingId}` : 'BKG-—',
               transactionDate: item.transactionDate
                 ? new Date(item.transactionDate).toISOString().slice(0, 16).replace('T', ' ')
-                : 'â€”',
+                : '—',
               amount: item.amount ?? 0,
-              currency: item.currency ?? 'USD',
+              currency: item.currency?.toUpperCase() || 'EGP',
               status: this.normalizeStatus(status),
             };
           },
@@ -166,12 +165,16 @@ export class PaymentComponent {
     return 'PENDING';
   }
 
+  private formatMoney(amount: number, currency: string): string {
+    return new Intl.NumberFormat('en-EG', { style: 'currency', currency }).format(amount);
+  }
+
   private toViewModel(payment: PaymentRow): PaymentViewModel {
     const status = STATUS_META[payment.status];
 
     return {
       ...payment,
-      amountLabel: this.moneyFormatter.format(payment.amount),
+      amountLabel: this.formatMoney(payment.amount, payment.currency),
       statusLabel: status.label,
       statusClass: status.className,
     };

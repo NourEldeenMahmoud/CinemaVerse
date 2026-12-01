@@ -15,7 +15,7 @@ namespace CinemaVerse.Services.Mappers
             return new ShowtimeDto
             {
                 MovieShowTimeId = movieShowTime.Id,
-                StartTime = movieShowTime.ShowStartTime,
+                StartTime = DateTime.SpecifyKind(movieShowTime.ShowStartTime, DateTimeKind.Utc),
                 MovieTitle = movieShowTime.Movie?.MovieName ?? string.Empty,
                 PosterUrl = movieShowTime.Movie?.MoviePoster ?? string.Empty
             };
@@ -29,7 +29,7 @@ namespace CinemaVerse.Services.Mappers
             return new MovieShowTimeDto
             {
                 MovieShowTimeId = movieShowTime.Id,
-                ShowStartTime = movieShowTime.ShowStartTime,
+                ShowStartTime = DateTime.SpecifyKind(movieShowTime.ShowStartTime, DateTimeKind.Utc),
                 HallId = movieShowTime.HallId,
                 HallNumber = movieShowTime.Hall?.HallNumber ?? string.Empty,
                 HallType = movieShowTime.Hall?.HallType ?? default,
@@ -57,8 +57,8 @@ namespace CinemaVerse.Services.Mappers
                 HallNumber = movieShowTime.Hall?.HallNumber ?? string.Empty,
                 BranchId = movieShowTime.Hall?.BranchId ?? 0,
                 BranchName = movieShowTime.Hall?.Branch?.BranchName ?? string.Empty,
-                ShowStartTime = movieShowTime.ShowStartTime,
-                ShowEndTime = movieShowTime.ShowEndTime,
+                ShowStartTime = DateTime.SpecifyKind(movieShowTime.ShowStartTime, DateTimeKind.Utc),
+                ShowEndTime = DateTime.SpecifyKind(movieShowTime.ShowEndTime, DateTimeKind.Utc),
                 Price = movieShowTime.Price,
                 CreatedAt = movieShowTime.CreatedAt,
                 TotalBookings = movieShowTime.Bookings?.Count ?? 0,

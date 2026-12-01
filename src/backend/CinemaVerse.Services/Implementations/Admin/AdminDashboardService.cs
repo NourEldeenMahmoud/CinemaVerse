@@ -27,32 +27,18 @@ namespace CinemaVerse.Services.Implementations.Admin
 
             var dashboard = _unitOfWork.Dashboard;
 
-            var revenueCurrentTask = dashboard.GetTotalRevenueForPeriodAsync(currentStart, currentEnd);
-            var revenuePreviousTask = dashboard.GetTotalRevenueForPeriodAsync(previousStart, previousEnd);
-            var bookingsCurrentTask = dashboard.GetTotalBookingsForPeriodAsync(currentStart, currentEnd);
-            var bookingsPreviousTask = dashboard.GetTotalBookingsForPeriodAsync(previousStart, previousEnd);
-            var activeUsersCurrentTask = dashboard.GetActiveUsersForPeriodAsync(currentStart, currentEnd);
-            var activeUsersPreviousTask = dashboard.GetActiveUsersForPeriodAsync(previousStart, previousEnd);
-            var occupancyCurrentTask = dashboard.GetOccupancyRateForPeriodAsync(currentStart, currentEnd);
-            var occupancyPreviousTask = dashboard.GetOccupancyRateForPeriodAsync(previousStart, previousEnd);
-            var monthlyRevenueTask = dashboard.GetMonthlyRevenue();
-            var weeklyBookingsTask = dashboard.GetWeeklyBookings();
-
-            await Task.WhenAll(
-                revenueCurrentTask, revenuePreviousTask,
-                bookingsCurrentTask, bookingsPreviousTask,
-                activeUsersCurrentTask, activeUsersPreviousTask,
-                occupancyCurrentTask, occupancyPreviousTask,
-                monthlyRevenueTask, weeklyBookingsTask);
-
             return new DashboardSummaryDto
             {
-                TotalRevenue = ToKpi(await revenueCurrentTask, await revenuePreviousTask),
-                TotalBookings = ToKpi(await bookingsCurrentTask, await bookingsPreviousTask),
-                ActiveUsers = ToKpi(await activeUsersCurrentTask, await activeUsersPreviousTask),
-                OccupancyRate = ToKpi(await occupancyCurrentTask, await occupancyPreviousTask),
-                MonthlyRevenue = await monthlyRevenueTask,
-                WeeklyBookings = await weeklyBookingsTask
+                TotalRevenue = ToKpi(await dashboard.GetTotalRevenueForPeriodAsync(currentStart, currentEnd),
+                    await dashboard.GetTotalRevenueForPeriodAsync(previousStart, previousEnd)),
+                TotalBookings = ToKpi(await dashboard.GetTotalBookingsForPeriodAsync(currentStart, currentEnd),
+                    await dashboard.GetTotalBookingsForPeriodAsync(previousStart, previousEnd)),
+                ActiveUsers = ToKpi(await dashboard.GetActiveUsersForPeriodAsync(currentStart, currentEnd),
+                    await dashboard.GetActiveUsersForPeriodAsync(previousStart, previousEnd)),
+                OccupancyRate = ToKpi(await dashboard.GetOccupancyRateForPeriodAsync(currentStart, currentEnd),
+                    await dashboard.GetOccupancyRateForPeriodAsync(previousStart, previousEnd)),
+                MonthlyRevenue = await dashboard.GetMonthlyRevenue(),
+                WeeklyBookings = await dashboard.GetWeeklyBookings()
             };
         }
 

@@ -15,7 +15,7 @@ namespace CinemaVerse.Data.Data.Configurations
 
             builder.Property(r => r.Rating)
                 .IsRequired()
-                .HasPrecision(3, 2);
+                .HasPrecision(4, 2);
 
             builder.Property(r => r.Comment)
                 .HasMaxLength(2000);

@@ -1,3 +1,4 @@
+using CinemaVerse.Data.Enums;
 using CinemaVerse.Data.Models;
 using CinemaVerse.Services.DTOs.UserFlow.Movie.Flow;
 
@@ -45,7 +46,9 @@ namespace CinemaVerse.Services.Mappers
                     ImageUrl = mi.ImageUrl
                 }).ToList() ?? new List<MovieImageDto>(),
                 ShowTimes = movie.MovieShowTimes?
-                    .Where(ms => ms.Hall != null && ms.Hall.Branch != null)
+                    .Where(ms => ms.ShowStartTime > DateTime.UtcNow && ms.Hall != null && ms.Hall.Branch != null
+                        && ms.Hall.HallStatus is not (HallStatus.Closed or HallStatus.Maintenance))
+                    .OrderBy(ms => ms.ShowStartTime)
                     .Select(ms => ShowtimeMapper.ToMovieShowTimeDto(ms))
                     .ToList() ?? new List<MovieShowTimeDto>()
             };

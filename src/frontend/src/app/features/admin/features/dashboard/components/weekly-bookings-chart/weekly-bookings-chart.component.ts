@@ -57,27 +57,11 @@ export class WeeklyBookingsChartComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /**
-   * Fetches weekly bookings data from the API and initializes the chart.
-   * Falls back to default labels/data if the API returns empty or fails.
-   */
   private fetchDataAndRender(): void {
-    const sub = this.adminDashboardService.getWeeklyBookings().subscribe({
-      next: (response) => {
-        const labels = response?.labels?.length
-          ? response.labels
-          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        const data = response?.data?.length ? response.data : [15, 25, 20, 45, 80, 110, 95];
-
-        this.initChart(labels, data);
-      },
-      error: (err) => {
-        console.error('Failed to load weekly bookings data', err);
-        this.initChart(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], [0, 0, 0, 0, 0, 0, 0]);
-      },
-    });
-
-    this.subscription.add(sub);
+    this.subscription.add(this.adminDashboardService.getWeeklyBookings().subscribe({
+      next: ({ labels, data }) => this.initChart(labels, data),
+      error: () => this.chartInstance?.destroy(),
+    }));
   }
 
   /**

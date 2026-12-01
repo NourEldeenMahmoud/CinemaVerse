@@ -14,6 +14,8 @@
       (clearFilters)="onClearFilters()" />
   }
 
+  @if (facade.error(); as error) { <p role="alert">{{ error }}</p> }
+
   @if (facade.bookings$ | async; as bookings) {
     <app-bookings-table
       [bookings]="bookings"
@@ -44,7 +46,8 @@
       <div class="modal-card bookings-create-modal-card" (click)="$event.stopPropagation()">
         <app-create-booking-page
           [overlayMode]="true"
-          (closeRequested)="closeCreateBookingModal()" />
+          (closeRequested)="closeCreateBookingModal()"
+          (created)="onBookingCreated()" />
       </div>
     </div>
   }

@@ -16,8 +16,8 @@ const STATUS_CONFIG: Record<BookingStatus, { label: string; className: string }>
     label: 'Cancelled',
     className: 'booking-status-badge booking-status-badge--cancelled',
   },
-  COMPLETED: {
-    label: 'Completed',
+  EXPIRED: {
+    label: 'Expired',
     className: 'booking-status-badge booking-status-badge--completed',
   },
 };

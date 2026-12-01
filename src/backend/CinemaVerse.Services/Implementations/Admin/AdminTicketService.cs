@@ -31,7 +31,6 @@ namespace CinemaVerse.Services.Implementations.Admin
         {
             try
             {
-                _logger.LogInformation("Checking ticket by QR token {QrToken}", qrToken);
 
                 if (string.IsNullOrWhiteSpace(qrToken))
                     throw new ArgumentException("QR token cannot be null or empty.", nameof(qrToken));
@@ -63,13 +62,12 @@ namespace CinemaVerse.Services.Implementations.Admin
                     Message = "Ticket found."
                 };
 
-                _logger.LogInformation("Successfully checked ticket by QR token {QrToken}", qrToken);
 
                 return result;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error checking ticket by QR token {QrToken}", qrToken);
+                _logger.LogError(ex, "Ticket lookup failed.");
                 throw;
             }
         }
@@ -277,77 +275,29 @@ namespace CinemaVerse.Services.Implementations.Admin
 
         public async Task<TicketCheckInResultDto> MarkTicketAsUsedAsync(string qrToken)
         {
-            try
-            {
-                _logger.LogInformation("Marking ticket as used by QR token {QrToken}", qrToken);
+            var ticket = await _unitOfWork.Tickets.GetTicketByQrTokenAsync(qrToken);
+            if (ticket == null)
+                return CheckInResult(TicketCheckInResult.NotFound, "Ticket not found.");
+            if (ticket.Status == TicketStatus.Used)
+                return CheckInResult(TicketCheckInResult.AlreadyUsed, "Ticket has already been used.");
+            if (ticket.Status == TicketStatus.Cancelled || ticket.Booking.Status == BookingStatus.Cancelled)
+                return CheckInResult(TicketCheckInResult.Cancelled, "Ticket is cancelled.");
+            if (ticket.Booking.MovieShowTime.ShowEndTime <= DateTime.UtcNow)
+                return CheckInResult(TicketCheckInResult.InvalidStatus, "This showtime has ended.");
+            if (ticket.Status != TicketStatus.Active || ticket.Booking.Status != BookingStatus.Confirmed)
+                return CheckInResult(TicketCheckInResult.InvalidStatus, "Ticket is not active.");
 
-                if (string.IsNullOrWhiteSpace(qrToken))
-                    throw new ArgumentException("QR token cannot be null or empty.", nameof(qrToken));
-                var ticket = await _unitOfWork.Tickets.GetTicketByQrTokenAsync(qrToken);
-                if (ticket == null)
-                    return new TicketCheckInResultDto
-                    {
-                        Success = false,
-                        Result = TicketCheckInResult.NotFound,
-                        Message = "Ticket not found."
-                    };
-
-                if (ticket.Status == TicketStatus.Used)
-                    return new TicketCheckInResultDto
-                    {
-                        Success = false,
-                        Result = TicketCheckInResult.AlreadyUsed,
-                        Message = "Ticket has already been used."
-                    };
-
-                if (ticket.Status == TicketStatus.Cancelled)
-                    return new TicketCheckInResultDto
-                    {
-                        Success = false,
-                        Result = TicketCheckInResult.Cancelled,
-                        Message = "Ticket is cancelled."
-                    };
-
-                if (ticket.Status != TicketStatus.Active)
-                    return new TicketCheckInResultDto
-                    {
-                        Success = false,
-                        Result = TicketCheckInResult.InvalidStatus,
-                        Message = $"Ticket is in invalid status: {ticket.Status}."
-                    };
-
-                _logger.LogInformation("Updating ticket with QR token {QrToken} status to Used", qrToken);
-
-                ticket.Status = TicketStatus.Used;
-                await _unitOfWork.Tickets.UpdateAsync(ticket);
-                var rows = await _unitOfWork.SaveChangesAsync();
-
-                if (rows > 0)
-                {
-                    _logger.LogInformation("Ticket with QR token {QrToken} marked as used successfully", qrToken);
-
-                    return new TicketCheckInResultDto
-                    {
-                        Success = true,
-                        Result = TicketCheckInResult.Success,
-                        Message = "Ticket marked as used successfully."
-                    };
-                }
-
-                return new TicketCheckInResultDto
-                {
-                    Success = false,
-                    Result = TicketCheckInResult.Error,
-                    Message = "Failed to update ticket status."
-                };
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error marking ticket as used by QR token {QrToken}", qrToken);
-
-                throw;
-            }
+            return await _unitOfWork.Tickets.TryCheckInAsync(ticket.Id, DateTime.UtcNow)
+                ? CheckInResult(TicketCheckInResult.Success, "Ticket checked in.")
+                : CheckInResult(TicketCheckInResult.InvalidStatus, "Ticket status changed. Look it up again.");
         }
+
+        private static TicketCheckInResultDto CheckInResult(TicketCheckInResult result, string message) => new()
+        {
+            Success = result == TicketCheckInResult.Success,
+            Result = result,
+            Message = message
+        };
 
         public async Task DeleteTicketAsync(int ticketId)
         {

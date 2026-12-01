@@ -110,7 +110,7 @@ export class BookingsListPage implements OnInit {
   private loadBookings(): void {
     const userId = Number(this.authState.currentUserValue?.id);
     if (userId) {
-      this.store.loadBookings(userId);
+      this.store.loadBookings();
     }
   }
 }

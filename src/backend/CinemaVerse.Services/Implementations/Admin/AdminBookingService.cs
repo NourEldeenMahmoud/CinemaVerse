@@ -8,6 +8,9 @@ using CinemaVerse.Services.DTOs.Common;
 using CinemaVerse.Services.Interfaces.Admin;
 using CinemaVerse.Services.Mappers;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
+using CinemaVerse.Services.Interfaces.User;
+using System.Data;
 
 namespace CinemaVerse.Services.Implementations.Admin
 {
@@ -15,16 +18,18 @@ namespace CinemaVerse.Services.Implementations.Admin
     {
         private readonly ILogger<AdminBookingService> _logger;
         private readonly IUnitOfWork _unitOfWork;
-        public AdminBookingService(ILogger<AdminBookingService> logger, IUnitOfWork unitOfWork)
+        private readonly IBookingService _bookingService;
+        public AdminBookingService(ILogger<AdminBookingService> logger, IUnitOfWork unitOfWork, IBookingService bookingService)
         {
             _logger = logger;
             _unitOfWork = unitOfWork;
+            _bookingService = bookingService;
         }
 
 
         public async Task<int> CreateBookingAsync(CreateBookingRequestDto request)
         {
-            await _unitOfWork.BeginTransactionAsync();
+            await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
                 _logger.LogInformation("Creating booking for user {UserId}", request.UserId);
@@ -35,15 +40,19 @@ namespace CinemaVerse.Services.Implementations.Admin
                 if (request.UserId <= 0)
                     throw new ArgumentException("User ID must be a positive integer.", nameof(request.UserId));
                 var user = await _unitOfWork.Users.GetByIdAsync(request.UserId);
-                if (user == null)
+                if (user is not { IsActive: true })
                     throw new KeyNotFoundException($"User with ID {request.UserId} not found.");
                 if (request.MovieShowTimeId <= 0)
                     throw new ArgumentException("Movie showtime ID must be a positive integer.", nameof(request.MovieShowTimeId));
-                var movieShowTime = await _unitOfWork.MovieShowTimes.GetByIdAsync(request.MovieShowTimeId);
+                var movieShowTime = await _unitOfWork.MovieShowTimes.GetMovieShowTimeWithDetailsAsync(request.MovieShowTimeId);
                 if (movieShowTime == null)
                     throw new KeyNotFoundException($"MovieShowTime with ID {request.MovieShowTimeId} not found.");
                 if (movieShowTime.ShowStartTime <= DateTime.UtcNow)
                     throw new InvalidOperationException("Cannot book seats for a show that has already started or passed.");
+                if (movieShowTime.Hall?.HallStatus != HallStatus.Available)
+                    throw new InvalidOperationException("The hall is unavailable.");
+                if (request.SeatIds.Count != request.SeatIds.Distinct().Count())
+                    throw new ArgumentException("Choose each seat once.");
                 var requestedSeats = await _unitOfWork.Seats.FindAllAsync(s => request.SeatIds.Contains(s.Id));
                 if (requestedSeats.Count() != request.SeatIds.Count)
                 {
@@ -58,18 +67,9 @@ namespace CinemaVerse.Services.Implementations.Admin
                     var invalidSeatIds = invalidHallSeats.Select(s => s.Id).ToList();
                     throw new ArgumentException($"The following seats do not belong to hall {movieShowTime.HallId}: {string.Join(", ", invalidSeatIds)}");
                 }
-                var existingBookings = await _unitOfWork.BookingSeat
-                        .FindAllAsync(bs =>
-                            request.SeatIds.Contains(bs.SeatId) &&
-                            bs.Booking.MovieShowTimeId == request.MovieShowTimeId &&
-                            (bs.Booking.Status == BookingStatus.Confirmed ||
-                             bs.Booking.Status == BookingStatus.Pending));
-
-                if (existingBookings.Any())
-                {
-                    var bookedSeatIds = existingBookings.Select(bs => bs.SeatId).Distinct().ToList();
-                    throw new InvalidOperationException($"The following seats are already booked: {string.Join(", ", bookedSeatIds)}");
-                }
+                var reservedIds = await _unitOfWork.MovieShowTimes.GetReservedSeatIdsAsync(request.MovieShowTimeId);
+                if (request.SeatIds.Intersect(reservedIds).Any())
+                    throw new InvalidOperationException("One or more selected seats are already reserved.");
                 decimal totalAmount = requestedSeats.Count() * movieShowTime.Price;
                 var booking = new Booking
                 {
@@ -131,26 +131,41 @@ namespace CinemaVerse.Services.Implementations.Admin
 
         public async Task<int> UpdateBookingStatusAsync(int bookingId, BookingStatus newStatus)
         {
-            try
+            var booking = await _unitOfWork.Bookings.GetCheckoutBookingAsync(bookingId)
+                ?? throw new KeyNotFoundException("Booking not found.");
+            if (booking.Status == newStatus) return 0;
+
+            switch (newStatus)
             {
-                _logger.LogInformation("Updating status for booking {BookingId} to {newStatus}", bookingId, newStatus);
-                if (bookingId <= 0)
-                {
-                    throw new ArgumentException("Booking ID must be a positive integer.", nameof(bookingId));
-                }
-                var booking = await _unitOfWork.Bookings.GetByIdAsync(bookingId);
-                if (booking == null)
-                    throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
-                await _unitOfWork.Bookings.UpdateBookingStatusAsync(bookingId, newStatus);
-                var result = await _unitOfWork.SaveChangesAsync();
-                _logger.LogInformation("Successfully updated status for booking {BookingId} to {newStatus}", bookingId, newStatus);
-                return result;
+                case BookingStatus.Confirmed:
+                    var confirmed = await _bookingService.ConfirmBookingAsync(booking.UserId, booking.Id);
+                    if (confirmed.Status != BookingStatus.Confirmed)
+                        throw new InvalidOperationException("This booking can no longer be confirmed.");
+                    break;
+                case BookingStatus.Cancelled:
+                    await _bookingService.CancelUserBookingAsync(booking.UserId, booking.Id);
+                    break;
+                case BookingStatus.Expired:
+                    if (!await _unitOfWork.Bookings.TryExpirePendingBookingAsync(booking.Id))
+                        throw new InvalidOperationException("Only pending bookings can be expired.");
+                    break;
+                default:
+                    throw new InvalidOperationException("A processed booking cannot return to pending.");
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error occurred while updating booking status for booking {BookingId}", bookingId);
-                throw;
-            }
+
+            return 1;
+        }
+
+        public async Task<AdminBookingSummaryDto> GetSummaryAsync()
+        {
+            var bookings = _unitOfWork.Bookings.GetQueryable();
+            return new AdminBookingSummaryDto(
+                await bookings.CountAsync(),
+                await bookings.CountAsync(booking => booking.Status == BookingStatus.Confirmed),
+                await bookings.CountAsync(booking => booking.Status == BookingStatus.Pending &&
+                    (booking.ExpiresAt == null || booking.ExpiresAt > DateTime.UtcNow)),
+                await _unitOfWork.BookingPayments.GetQueryable().Where(payment => payment.Status == PaymentStatus.Completed)
+                    .SumAsync(payment => (decimal?)payment.Amount) ?? 0);
         }
 
         public async Task<PagedResultDto<BookingDetailsDto>> GetAllBookingsAsync(AdminBookingFilterDto filter)

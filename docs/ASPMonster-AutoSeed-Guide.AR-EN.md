@@ -30,7 +30,7 @@
   - Halls (2 per branch, fixed capacity by HallType)
   - Seats (auto-generated layout via `HallTypeLayoutConfig`)
 - Showtimes:
-  - 3 future showtimes per hall
+  - Upcoming showtimes per available hall using `SeedData:ShowtimeDays` and `SeedData:ShowtimesPerHallPerDay`.
 
 ### Optional sample transactions
 - If `SeedData:IncludeSampleTransactions=true`:
@@ -45,13 +45,13 @@
 - Branches are added only if there are no branches.
 - Halls are added only if a branch has no halls.
 - Seats are added only if a hall has no seats.
-- Showtimes are added only if there are no showtimes.
+- Showtimes are added when there are no ongoing or upcoming showtimes. Past rows stay available for booking history.
 - Sample transactions are added only if there are no bookings.
 
 ### Where the code lives
-- Startup hook: `src/CinemaVerse/Program.cs`
-- Options: `src/CinemaVerse/Options/SeedDataOptions.cs`
-- Seeder: `src/CinemaVerse/Infrastructure/DatabaseSeeder.cs`
+- Startup hook: `src/backend/CinemaVerse/Program.cs`
+- Options: `src/backend/CinemaVerse/Options/SeedDataOptions.cs`
+- Seeder: `src/backend/CinemaVerse/Infrastructure/DatabaseSeeder.cs`
 
 ### Notes for ASPMonster
 - Set your real connection string in `ConnectionStrings:DefaultConnection` (ASPMonster panel).
@@ -111,9 +111,9 @@
 - يتم إضافة المعاملات التجريبية فقط إذا لم توجد حجوزات.
 
 ### مكان الكود
-- Hook في الإقلاع: `src/CinemaVerse/Program.cs`
-- Options: `src/CinemaVerse/Options/SeedDataOptions.cs`
-- Seeder: `src/CinemaVerse/Infrastructure/DatabaseSeeder.cs`
+- Hook في الإقلاع: `src/backend/CinemaVerse/Program.cs`
+- Options: `src/backend/CinemaVerse/Options/SeedDataOptions.cs`
+- Seeder: `src/backend/CinemaVerse/Infrastructure/DatabaseSeeder.cs`
 
 ### ملاحظات لـ ASPMonster
 - ضع Connection String الحقيقي في `ConnectionStrings:DefaultConnection` من لوحة ASPMonster.

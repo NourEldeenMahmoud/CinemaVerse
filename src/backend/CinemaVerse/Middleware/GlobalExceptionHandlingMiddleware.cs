@@ -55,6 +55,8 @@ namespace CinemaVerse.Middleware
         {
             return ex switch
             {
+                Stripe.StripeException => (HttpStatusCode.BadGateway, "PAYMENT_PROVIDER_ERROR",
+                    "The payment provider could not complete the request. Please try again."),
                 KeyNotFoundException => (HttpStatusCode.NotFound, "NOT_FOUND", ex.Message),
                 UnauthorizedAccessException => (HttpStatusCode.Unauthorized, "UNAUTHORIZED", ex.Message),
                 ArgumentNullException or ArgumentException => (HttpStatusCode.BadRequest, "BAD_REQUEST", ex.Message),

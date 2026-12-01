@@ -11,6 +11,7 @@ namespace CinemaVerse.Services.Interfaces.User
     {
         Task<CreatePaymentIntentResponseDto> CreatePaymentIntent(int userId, CreatePaymentIntentRequestDto createPaymentDto);
         Task<bool> ConfirmPaymentAsync(int userId, ConfirmPaymentRequestDto confirmPaymentDto);
+        Task<bool> ApplySucceededIntentAsync(Stripe.PaymentIntent intent);
         Task<bool> RefundPaymentAsync(RefundPaymentRequestDto refundPaymentDto);
         Task<bool> RefundPaymentForUserAsync(int userId, RefundPaymentRequestDto refundPaymentDto);
         Task<PagedResultDto<PaymentDetailsResponseDto>> GetUserPaymentsAsync(int userId, AdminPaymentFilterDto filter);

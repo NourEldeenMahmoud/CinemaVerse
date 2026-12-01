@@ -26,6 +26,10 @@ export interface TicketsQuery {
 export class TicketsApiService {
   private readonly api = inject(ApiClientService);
 
+  getAllTickets(): Observable<AdminTicketListItemDto[]> {
+    return this.api.getAllPages<AdminTicketListItemDto>('/api/admin/tickets');
+  }
+
   getTickets(query?: TicketsQuery): Observable<AdminPagedResponse<AdminTicketListItemDto>> {
     return this.api.get<AdminPagedResponse<AdminTicketListItemDto>>(
       '/api/admin/tickets',
@@ -42,14 +46,11 @@ export class TicketsApiService {
   }
 
   checkQr(qrToken: string): Observable<AdminTicketCheckResultDto> {
-    return this.api.get<AdminTicketCheckResultDto>('/api/admin/tickets/check-qr', { qrToken });
+    return this.api.post<AdminTicketCheckResultDto, { qrToken: string }>('/api/admin/tickets/lookup', { qrToken });
   }
 
   checkIn(qrToken: string): Observable<AdminTicketCheckInResultDto> {
-    return this.api.post<AdminTicketCheckInResultDto, Record<string, never>>(
-      `/api/admin/tickets/check-in?qrToken=${encodeURIComponent(qrToken)}`,
-      {},
-    );
+    return this.api.post<AdminTicketCheckInResultDto, { qrToken: string }>('/api/admin/tickets/check-in', { qrToken });
   }
 
   private toPascalParams<T extends object>(

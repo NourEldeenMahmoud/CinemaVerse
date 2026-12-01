@@ -1,3 +1,4 @@
+import { apiAssetUrl } from '../../../../../../core/config/api.config';
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MovieMediaService } from '../../services/movie-media.service';
@@ -24,7 +25,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
         <div class="gallery-grid">
           @for (url of imageUrls(); track $index) {
             <div class="gallery-thumb">
-              <img [src]="url" alt="Gallery image" />
+              <img [src]="resolveAsset(url)" alt="Gallery image" />
               <button type="button" class="gallery-thumb-remove" (click)="removeImage($index)">
                 <span class="material-symbols-outlined">close</span>
               </button>
@@ -61,6 +62,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
   `],
 })
 export class GalleryUploadComponent {
+  protected readonly resolveAsset = apiAssetUrl;
   private readonly mediaService = inject(MovieMediaService);
 
   readonly imageUrls = input<string[]>([]);

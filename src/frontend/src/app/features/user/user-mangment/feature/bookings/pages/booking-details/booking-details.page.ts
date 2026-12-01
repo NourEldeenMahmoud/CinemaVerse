@@ -7,7 +7,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { BookingsStore } from '../../state/bookings.store';
 import { BookingSummaryComponent } from '../../components/booking-summary/booking-summary.component';
@@ -19,6 +19,7 @@ import { BookingDetailsSkeletonComponent } from '../../components/booking-detail
   selector: 'app-booking-details-page',
   standalone: true,
   imports: [
+    RouterLink,
     BookingSummaryComponent,
     BookingTicketCardComponent,
     BookingStatusBadgeComponent,

@@ -52,6 +52,18 @@ namespace CinemaVerse.Data.Repositories.Implementations
             }
         }
 
+        public Task<Booking?> GetCheckoutBookingAsync(int bookingId) =>
+            _dbSet.AsNoTracking().Include(booking => booking.BookingPayments)
+                .SingleOrDefaultAsync(booking => booking.Id == bookingId);
+
+        public async Task<bool> TryExpirePendingBookingAsync(int bookingId) =>
+            await _dbSet.Where(booking => booking.Id == bookingId && booking.Status == BookingStatus.Pending)
+                .ExecuteUpdateAsync(update => update.SetProperty(booking => booking.Status, BookingStatus.Expired)) == 1;
+
+        public Task<int> ExpirePendingBookingsAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+            _dbSet.Where(booking => booking.Status == BookingStatus.Pending && booking.ExpiresAt <= cutoff)
+                .ExecuteUpdateAsync(update => update.SetProperty(booking => booking.Status, BookingStatus.Expired), cancellationToken);
+
         public async Task<Booking?> GetBookingWithDetailsAsync(int BookingId)
         {
             try

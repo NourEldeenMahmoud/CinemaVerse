@@ -2,7 +2,7 @@ import { ITicket } from './ticket.interface';
 
 /**
  * Paginated API response wrapper for ticket lists.
- * Returned by GET /api/tickets/user/{userId}.
+ * Returned by GET /api/tickets.
  */
 export interface IPaginatedTicketResponse {
   items: ITicket[];

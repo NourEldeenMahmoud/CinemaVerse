@@ -23,7 +23,7 @@
       <div class="view-poster-col">
         <div class="view-poster-frame">
           @if (movie().posterUrl) {
-          <img [src]="movie().posterUrl" [alt]="movie().title" class="view-poster-img" />
+          <img [src]="resolveAsset(movie().posterUrl)" [alt]="movie().title" class="view-poster-img" />
           } @else {
           <div class="view-poster-placeholder">
             <span class="material-symbols-outlined view-poster-icon">movie</span>

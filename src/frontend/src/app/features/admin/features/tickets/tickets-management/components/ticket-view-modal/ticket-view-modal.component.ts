@@ -1,5 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, from, of, switchMap } from 'rxjs';
+import { toDataURL } from 'qrcode';
 import { TicketViewData as TicketViewDataModel } from '../../../models/ticket.models';
 
 export type TicketViewData = TicketViewDataModel;
@@ -17,9 +20,9 @@ export class TicketViewModalComponent {
   readonly closeModal = output<void>();
   readonly viewBooking = output<string>();
 
-  getQrUrl(): string {
-    return `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${this.ticket().ticketNumber}&bgcolor=0d1117&color=8aebff`;
-  }
+  readonly qrImage = toSignal(toObservable(this.ticket).pipe(switchMap(ticket =>
+    ticket.qrToken ? from(toDataURL(ticket.qrToken, { width: 160, margin: 2 })).pipe(catchError(() => of(''))) : of(''),
+  )), { initialValue: '' });
 
   onBackdropClick(event: MouseEvent): void {
     if ((event.target as HTMLElement).classList.contains('ticket-modal-overlay')) {

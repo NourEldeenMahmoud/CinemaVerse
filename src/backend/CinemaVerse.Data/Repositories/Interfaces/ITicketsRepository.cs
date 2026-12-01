@@ -10,7 +10,8 @@ namespace CinemaVerse.Data.Repositories.Interfaces
     public interface ITicketsRepository : IRepository<Ticket>
     {
         Task<IEnumerable<Ticket>> GetUserTicketsAsync(int userId);
-        Task<Ticket?> GetTicketByQrTokenAsync(string QrToken);
+        Task<Ticket?> GetTicketByQrTokenAsync(string qrToken);
+        Task<bool> TryCheckInAsync(int ticketId, DateTime now);
         Task<Ticket?> GetTicketWithDetailsAsync(int TicketId);
         Task<List<int>> GetIssuedSeatIdsAsync(int bookingId);
     }

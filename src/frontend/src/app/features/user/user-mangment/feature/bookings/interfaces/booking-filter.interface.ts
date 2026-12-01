@@ -4,7 +4,7 @@ import { BookingStatus } from './booking.interface';
 export type SortOrder = 'asc' | 'desc';
 
 /**
- * Every query parameter supported by GET /api/bookings/user/{userId}.
+ * Every query parameter supported by GET /api/bookings.
  * All fields are optional so partial filter updates can be merged cleanly.
  */
 export interface IBookingFilters {

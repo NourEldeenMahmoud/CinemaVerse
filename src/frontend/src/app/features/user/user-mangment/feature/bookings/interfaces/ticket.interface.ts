@@ -6,7 +6,7 @@ export type TicketStatus = 'Active' | 'Used' | 'Cancelled';
 
 /**
  * A single ticket belonging to a booking.
- * Returned by GET /api/tickets/user/{userId}/{ticketId}.
+ * Returned by GET /api/tickets/{ticketId}.
  */
 export interface ITicket {
   ticketId: number;

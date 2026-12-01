@@ -49,22 +49,6 @@ export class EditMovieModalComponent implements OnInit {
 
     const updated = this.payloadMapper.toMovieRow(formValue, genreNames, existing);
 
-    console.log('Update payload:', {
-      movieName: updated.title,
-      movieDescription: updated.description,
-      movieDuration: updated.duration,
-      releaseDate: updated.releaseDate,
-      castMembers: updated.castMembers,
-      movieAgeRating: updated.ageRating,
-      movieRating: updated.internalRating,
-      trailerUrl: updated.trailerUrl,
-      moviePoster: updated.posterUrl,
-      genreIds: updated.genreIds,
-      imageUrls: updated.imageUrls,
-      language: updated.language,
-      status: updated.status,
-    });
-
     this.saveChanges.emit(updated);
   }
 

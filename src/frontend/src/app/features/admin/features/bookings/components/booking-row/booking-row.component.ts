@@ -5,7 +5,7 @@ const STATUS_META: Record<BookingStatus, { label: string; className: string }> =
   PENDING: { label: 'Pending', className: 'badge--status-pending' },
   CONFIRMED: { label: 'Confirmed', className: 'badge--status-confirmed' },
   CANCELLED: { label: 'Cancelled', className: 'badge--status-cancelled' },
-  COMPLETED: { label: 'Completed', className: 'badge--status-completed' },
+  EXPIRED: { label: 'Expired', className: 'badge--status-completed' },
 };
 
 @Component({

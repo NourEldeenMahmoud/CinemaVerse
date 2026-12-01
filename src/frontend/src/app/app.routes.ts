@@ -128,6 +128,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'my-bookings/:bookingId/payment',
+        loadComponent: () =>
+          import('./features/user/user-mangment/feature/movie-booking/pages/payment/payment.page').then(
+            (m) => m.PaymentPage,
+          ),
+      },
+      {
         path: 'my-bookings/:bookingId',
         loadComponent: () =>
           import('./features/user/user-mangment/feature/bookings/pages/booking-details/booking-details.page').then(
@@ -159,13 +166,7 @@ export const routes: Routes = [
                 (m) => m.PaymentPage,
               ),
           },
-          {
-            path: 'success',
-            loadComponent: () =>
-              import('./features/user/user-mangment/feature/movie-booking/pages/success/success.page').then(
-                (m) => m.BookingSuccessPage,
-              ),
-          },
+          { path: 'success', redirectTo: '/my-bookings' },
         ],
       },
     ],

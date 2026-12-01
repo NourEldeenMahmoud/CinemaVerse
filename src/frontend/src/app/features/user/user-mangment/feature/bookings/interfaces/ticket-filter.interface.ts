@@ -1,7 +1,7 @@
 import { TicketStatus } from './ticket.interface';
 
 /**
- * Every query parameter supported by GET /api/tickets/user/{userId}.
+ * Every query parameter supported by GET /api/tickets.
  * All fields are optional so partial filter updates can be merged cleanly.
  */
 export interface ITicketFilters {

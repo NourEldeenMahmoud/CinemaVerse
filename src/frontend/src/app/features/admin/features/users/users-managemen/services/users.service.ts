@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+
 import { map, Observable } from 'rxjs';
-import { API_BASE_URL } from '../../../../../../core/config/api.config';
+import { ApiClientService } from '../../../../../../core/http/api-client.service';
 import { CreateUserPayload } from '../../add-user/create-user-modal.component';
 import { UsersTableRow } from '../componants/users-table/users-table.component';
 
@@ -46,20 +46,18 @@ export type UserRelatedCollectionItem = Record<string, unknown>;
 
 @Injectable({ providedIn: 'root' })
 export class UsersService {
-  private readonly http = inject(HttpClient);
-  private readonly baseUrl = `${API_BASE_URL}/api/admin/users`;
+  private readonly http = inject(ApiClientService);
+  private readonly baseUrl = '/api/admin/users';
 
   getUsers(): Observable<UsersTableRow[]> {
     return this.http
-      .get<unknown>(this.baseUrl)
-      .pipe(
-        map((response: unknown) => this.extractCollection(response).map((item) => this.mapTableRow(item))),
-      );
+      .getAllPages<unknown>(this.baseUrl)
+      .pipe(map(items => items.map(item => this.mapTableRow(item))));
   }
 
   createUser(payload: CreateUserPayload): Observable<UsersTableRow> {
     return this.http
-      .post<unknown>(this.baseUrl, this.mapCreateRequest(payload))
+      .post<unknown, Record<string, unknown>>(this.baseUrl, this.mapCreateRequest(payload))
       .pipe(map((response: unknown) => this.mapTableRow(response)));
   }
 
@@ -70,7 +68,7 @@ export class UsersService {
   }
 
   updateUser(id: string, payload: UpdateUserPayload): Observable<void> {
-    return this.http.put<void>(`${this.baseUrl}/${this.resolveApiId(id)}`, payload);
+    return this.http.put<void, UpdateUserPayload>(`${this.baseUrl}/${this.resolveApiId(id)}`, payload);
   }
 
   deleteUser(id: string): Observable<void> {
@@ -78,11 +76,11 @@ export class UsersService {
   }
 
   activateUser(id: string): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/${this.resolveApiId(id)}/activate`, {});
+    return this.http.post<void, null>(`${this.baseUrl}/${this.resolveApiId(id)}/activate`, null);
   }
 
   deactivateUser(id: string): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/${this.resolveApiId(id)}/deactivate`, {});
+    return this.http.post<void, null>(`${this.baseUrl}/${this.resolveApiId(id)}/deactivate`, null);
   }
 
   getUserBookings(id: string): Observable<UserRelatedCollectionItem[]> {
@@ -104,7 +102,7 @@ export class UsersService {
   }
 
   exportUsers(): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/export`, { responseType: 'blob' });
+    return this.http.download(`${this.baseUrl}/export`);
   }
 
   private mapCreateRequest(payload: CreateUserPayload): Record<string, unknown> {

@@ -46,22 +46,6 @@ export class AddMovieModalComponent implements OnInit {
 
     const movie = this.payloadMapper.toMovieRow(formValue, genreNames);
 
-    console.log('Movie payload:', {
-      movieName: movie.title,
-      movieDescription: movie.description,
-      movieDuration: movie.duration,
-      releaseDate: movie.releaseDate,
-      castMembers: movie.castMembers,
-      movieAgeRating: movie.ageRating,
-      movieRating: movie.internalRating,
-      trailerUrl: movie.trailerUrl,
-      moviePoster: movie.posterUrl,
-      genreIds: movie.genreIds,
-      imageUrls: movie.imageUrls,
-      language: movie.language,
-      status: movie.status,
-    });
-
     this.addMovie.emit(movie);
   }
 

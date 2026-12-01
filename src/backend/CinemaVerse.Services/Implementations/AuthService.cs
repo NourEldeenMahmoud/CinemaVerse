@@ -277,8 +277,8 @@ namespace CinemaVerse.Services.Implementations
             try
             {
                 var verificationToken = GenerateEmailVerificationToken(user.Id, user.Email);
-                var baseUrl = _configuration["EmailVerification:VerificationLinkBaseUrl"]?.TrimEnd('/') ?? "https://localhost:7001";
-                var verificationLink = $"{baseUrl}/api/auth/verify-email?token={Uri.EscapeDataString(verificationToken)}";
+                var baseUrl = GetFrontendBaseUrl();
+                var verificationLink = $"{baseUrl}/auth/verify-email?token={Uri.EscapeDataString(verificationToken)}";
                 var expirationHours = _configuration.GetValue<int>("EmailVerification:ExpirationHours", 24);
                 var verificationEmail = new EmailVerificationEmailDto
                 {
@@ -297,6 +297,16 @@ namespace CinemaVerse.Services.Implementations
             }
 
             return user.Id;
+        }
+
+        private string GetFrontendBaseUrl()
+        {
+            var url = _configuration["Frontend:BaseUrl"];
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var frontend) ||
+                frontend.Scheme is not ("http" or "https"))
+                throw new InvalidOperationException("Frontend:BaseUrl must be configured for account emails.");
+
+            return frontend.AbsoluteUri.TrimEnd('/');
         }
 
         public async Task<bool> VerifyEmailAsync(string token)
@@ -353,8 +363,8 @@ namespace CinemaVerse.Services.Implementations
             try
             {
                 var verificationToken = GenerateEmailVerificationToken(user.Id, user.Email);
-                var baseUrl = _configuration["EmailVerification:VerificationLinkBaseUrl"]?.TrimEnd('/') ?? "https://localhost:7001";
-                var verificationLink = $"{baseUrl}/api/auth/verify-email?token={Uri.EscapeDataString(verificationToken)}";
+                var baseUrl = GetFrontendBaseUrl();
+                var verificationLink = $"{baseUrl}/auth/verify-email?token={Uri.EscapeDataString(verificationToken)}";
                 var expirationHours = _configuration.GetValue<int>("EmailVerification:ExpirationHours", 24);
                 var verificationEmail = new EmailVerificationEmailDto
                 {
@@ -393,12 +403,7 @@ namespace CinemaVerse.Services.Implementations
             try
             {
                 var resetToken = GeneratePasswordResetToken(user.Id, user.Email);
-                var baseUrl = _configuration["PasswordReset:ResetLinkBaseUrl"]?.TrimEnd('/')
-                    ?? _configuration["EmailVerification:VerificationLinkBaseUrl"]?.TrimEnd('/')
-                    ?? "https://localhost:7227";
-                var resetPagePath = _configuration["PasswordReset:ResetPagePath"]?.TrimStart('/').TrimEnd('/');
-                var path = string.IsNullOrEmpty(resetPagePath) ? "reset-password" : resetPagePath.TrimStart('/');
-                var resetLink = $"{baseUrl}/{path}?token={Uri.EscapeDataString(resetToken)}";
+                var resetLink = $"{GetFrontendBaseUrl()}/auth/reset-password?token={Uri.EscapeDataString(resetToken)}";
                 var expirationHours = _configuration.GetValue<int>("PasswordReset:ExpirationHours", 1);
                 var resetEmail = new PasswordResetEmailDto
                 {

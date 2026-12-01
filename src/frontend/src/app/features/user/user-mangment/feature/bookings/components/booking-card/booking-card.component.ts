@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 
-import { API_BASE_URL } from '../../../../../../../core/config/api.config';
+import { apiAssetUrl } from '../../../../../../../core/config/api.config';
 import { IBooking } from '../../interfaces/booking.interface';
 import { BookingStatusBadgeComponent } from '../booking-status-badge/booking-status-badge.component';
 
@@ -213,7 +213,7 @@ export class BookingCardComponent {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return url;
     }
-    return `${API_BASE_URL}${url}`;
+    return apiAssetUrl(url);
   });
 
   readonly formattedDate = computed(() => {

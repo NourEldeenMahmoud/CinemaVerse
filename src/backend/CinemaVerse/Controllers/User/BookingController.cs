@@ -23,38 +23,42 @@ namespace CinemaVerse.API.Controllers.User
         }
 
         [HttpPost]
-        public async Task<IActionResult> CreateBooking([FromBody] CreateBookingRequestDto createBookingDto)
+        public async Task<IActionResult> CreateBooking([FromBody] BookingSeatsRequestDto request)
         {
             var currentUserId = this.GetCurrentUserId();
             if (currentUserId == null)
                 return Unauthorized(new { error = "Invalid or missing user identity." });
 
-            createBookingDto.UserId = currentUserId.Value;
+            var createBookingDto = new CreateBookingRequestDto
+            {
+                UserId = currentUserId.Value,
+                MovieShowTimeId = request.MovieShowTimeId,
+                SeatIds = request.SeatIds
+            };
             _logger.LogInformation("User: Creating booking for UserId {UserId}, MovieShowTimeId {MovieShowTimeId}, SeatCount {SeatCount}", createBookingDto.UserId, createBookingDto.MovieShowTimeId, createBookingDto.SeatIds?.Count ?? 0);
             var result = await _bookingService.CreateBookingAsync(createBookingDto);
             _logger.LogInformation("User: Successfully created booking {BookingId} for UserId: {UserId}",
                 result.BookingId, createBookingDto.UserId);
             return CreatedAtAction(
                 nameof(GetUserBookingById),
-                new { bookingId = result.BookingId, userId = createBookingDto.UserId },
+                new { bookingId = result.BookingId },
                 result);
         }
 
+        [HttpGet]
         [HttpGet("user/{userId:int}")]
         [ProducesResponseType(typeof(PagedResultDto<BookingDetailsDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetUserBookings([FromRoute] int userId, [FromQuery] AdminBookingFilterDto? filter = null)
+        public async Task<IActionResult> GetUserBookings([FromRoute] int? userId, [FromQuery] AdminBookingFilterDto? filter = null)
         {
             var currentUserId = this.GetCurrentUserId();
             if (currentUserId == null)
                 return Unauthorized(new { error = "Invalid or missing user identity." });
-            if (userId != currentUserId)
+            if (userId.HasValue && userId != currentUserId)
                 return Forbid();
 
-            _logger.LogInformation("User: Getting bookings for UserId: {UserId}", userId);
-            var result = await _bookingService.GetUserBookingsAsync(userId, filter ?? new AdminBookingFilterDto());
-            _logger.LogInformation("User: Successfully retrieved bookings for UserId: {UserId}", userId);
+            var result = await _bookingService.GetUserBookingsAsync(currentUserId.Value, filter ?? new AdminBookingFilterDto());
             return Ok(result);
         }
 
@@ -62,34 +66,24 @@ namespace CinemaVerse.API.Controllers.User
         [ProducesResponseType(typeof(BookingDetailsDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetUserBookingById([FromQuery] int userId, [FromRoute] int bookingId)
+        public async Task<IActionResult> GetUserBookingById([FromRoute] int bookingId)
         {
             var currentUserId = this.GetCurrentUserId();
             if (currentUserId == null)
                 return Unauthorized(new { error = "Invalid or missing user identity." });
-            if (userId != currentUserId)
-                return Forbid();
-
-            _logger.LogInformation("User: Getting booking details for BookingId: {BookingId} and UserId: {UserId}", bookingId, userId);
-            var result = await _bookingService.GetUserBookingByIdAsync(userId, bookingId);
-            _logger.LogInformation("User: Successfully retrieved booking details for BookingId: {BookingId} and UserId: {UserId}", bookingId, userId);
+            var result = await _bookingService.GetUserBookingByIdAsync(currentUserId.Value, bookingId);
             return Ok(result);
         }
 
         [HttpDelete("{bookingId:int}")]
         [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        public async Task<IActionResult> CancelUserBooking([FromQuery] int userId, [FromRoute] int bookingId)
+        public async Task<IActionResult> CancelUserBooking([FromRoute] int bookingId)
         {
             var currentUserId = this.GetCurrentUserId();
             if (currentUserId == null)
                 return Unauthorized(new { error = "Invalid or missing user identity." });
-            if (userId != currentUserId)
-                return Forbid();
-
-            _logger.LogInformation("User: Cancelling booking for BookingId: {BookingId} and UserId: {UserId}", bookingId, userId);
-            var result = await _bookingService.CancelUserBookingAsync(userId, bookingId);
-            _logger.LogInformation("User: Successfully cancelled booking for BookingId: {BookingId} and UserId: {UserId}", bookingId, userId);
+            var result = await _bookingService.CancelUserBookingAsync(currentUserId.Value, bookingId);
             return Ok(result);
         }
     }

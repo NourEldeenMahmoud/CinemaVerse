@@ -1,5 +1,8 @@
 // TicketQrComponent — displays a QR code along with the booking ID and ticket number
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { toDataURL } from 'qrcode';
+import { catchError, from, of, switchMap } from 'rxjs';
 
 @Component({
   selector: 'app-ticket-qr',
@@ -7,12 +10,14 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ticket-qr" aria-label="Ticket QR code section">
+      @if (qrImageSrc(); as image) {
       <img
         class="ticket-qr__image"
-        [src]="qrImageSrc()"
+        [src]="image"
         [alt]="'QR code for ticket ' + ticketNumber()"
         loading="lazy"
       />
+      }
 
       <p class="ticket-qr__line">
         <span>Booking ID:</span> <strong>{{ bookingId() }}</strong>
@@ -60,8 +65,7 @@ export class TicketQrComponent {
   readonly bookingId = input.required<number>();
   readonly ticketNumber = input.required<string>();
 
-  readonly qrImageSrc = computed(() => {
-    const encoded = encodeURIComponent(this.qrCode());
-    return `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encoded}`;
-  });
+  readonly qrImageSrc = toSignal(toObservable(this.qrCode).pipe(
+    switchMap(token => from(toDataURL(token, { width: 220, margin: 2 })).pipe(catchError(() => of('')))),
+  ), { initialValue: '' });
 }

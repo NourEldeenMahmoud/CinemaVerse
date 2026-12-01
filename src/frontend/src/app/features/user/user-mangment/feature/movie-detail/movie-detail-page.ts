@@ -3,7 +3,6 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { MovieDetailService } from './services/movie-detail.service';
-import { BookingStateService } from '../movie-booking/state/booking-state.service';
 import { MovieDetail, Showtime } from './interfaces/movie-detail.interface';
 import { MovieHeroComponent } from './hero/movie-hero.component';
 import { MovieTabsComponent } from './tabs/movie-tabs.component';
@@ -128,7 +127,6 @@ export class MovieDetailPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly movieDetailService = inject(MovieDetailService);
-  private readonly bookingState = inject(BookingStateService);
 
   readonly movie = signal<MovieDetail | null>(null);
   readonly loading = signal(false);
@@ -161,26 +159,11 @@ export class MovieDetailPage implements OnInit {
   }
 
   onContinue(showtime: Showtime): void {
-    const m = this.movie();
-    if (!m) return;
+    const movie = this.movie();
+    if (!movie) return;
 
-    this.bookingState.setMovie({
-      movieId: m.movieId,
-      movieName: m.movieName,
-      moviePoster: m.moviePoster,
-      movieDuration: m.movieDuration,
+    void this.router.navigate(['/movie-booking', movie.movieId, 'seat-selection'], {
+      queryParams: { showtimeId: showtime.movieShowTimeId },
     });
-
-    this.bookingState.setSelectedShowtime({
-      movieShowTimeId: showtime.movieShowTimeId,
-      hallNumber: showtime.hallNumber,
-      hallType: showtime.hallType,
-      branchName: showtime.branchName,
-      branchLocation: showtime.branchLocation,
-      showStartTime: showtime.showStartTime,
-      ticketPrice: showtime.ticketPrice,
-    });
-
-    this.router.navigate(['/movie-booking', m.movieId, 'seat-selection']);
   }
 }

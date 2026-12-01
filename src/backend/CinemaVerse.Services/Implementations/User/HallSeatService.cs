@@ -1,4 +1,3 @@
-using CinemaVerse.Data.Models;
 using CinemaVerse.Data.Repositories;
 using CinemaVerse.Services.DTOs.HallSeat.Responses;
 using CinemaVerse.Services.Interfaces.User;
@@ -35,11 +34,10 @@ namespace CinemaVerse.Services.Implementations.User
                     throw new InvalidOperationException($"Hall information is missing for MovieShowTime {MovieShowTimeId}.");
                 }
 
-                var availableSeats = await _unitOfWork.MovieShowTimes.GetAvailableSeatsAsync(MovieShowTimeId);
-                var reservedSeats = await _unitOfWork.MovieShowTimes.GetReservedSeatsAsync(MovieShowTimeId);
-
-                var availableSeatsList = availableSeats.ToList();
-                var reservedSeatsList = reservedSeats.ToList();
+                var reservedIds = (await _unitOfWork.MovieShowTimes.GetReservedSeatIdsAsync(MovieShowTimeId)).ToHashSet();
+                var seats = MovieShowTime.Hall.Seats.OrderBy(seat => seat.SeatLabel).ToList();
+                var availableSeatsList = seats.Where(seat => !reservedIds.Contains(seat.Id)).ToList();
+                var reservedSeatsList = seats.Where(seat => reservedIds.Contains(seat.Id)).ToList();
 
                 _logger.LogInformation(
                     "Successfully fetched hall details for MovieShowTimeId: {MovieShowTimeId}. Available: {AvailableCount}, Reserved: {ReservedCount}, Capacity: {Capacity}",

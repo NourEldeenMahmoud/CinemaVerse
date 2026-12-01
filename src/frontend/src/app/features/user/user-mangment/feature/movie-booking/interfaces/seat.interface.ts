@@ -2,18 +2,14 @@ export interface Seat {
   seatId: number;
   seatLabel: string;
   seatRow: string;
-  seatColumn: number;
+  seatColumn: string;
 }
 
 export interface HallSeatsResponse {
   hallId: number;
   hallNumber: string;
   hallType: string;
-  branch: {
-    branchId: number;
-    branchName: string;
-    branchLocation: string;
-  };
+  branch: string;
   capacity: number;
   availableSeats: Seat[];
   reservedSeats: Seat[];
@@ -44,11 +40,6 @@ export interface ShowtimeInfo {
 }
 
 export interface CreateBookingRequest {
-  userId: number;
   movieShowTimeId: number;
   seatIds: number[];
-}
-
-export interface CreateBookingResponse {
-  bookingId: number;
 }

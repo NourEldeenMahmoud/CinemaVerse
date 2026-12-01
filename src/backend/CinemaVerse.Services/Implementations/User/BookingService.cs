@@ -33,7 +33,7 @@ namespace CinemaVerse.Services.Implementations.User
         }
         public async Task<bool> CancelUserBookingAsync(int userId, int bookingId)
         {
-            await _unitOfWork.BeginTransactionAsync();
+            await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
                 _logger.LogInformation("Cancelling booking {BookingId} for UserId {UserId}", bookingId, userId);
@@ -47,7 +47,7 @@ namespace CinemaVerse.Services.Implementations.User
                 if (booking == null)
                     throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
                 if (booking.UserId != userId)
-                    throw new UnauthorizedAccessException($"You are not authorized to confirm booking {bookingId}.");
+                    throw new KeyNotFoundException("Booking not found.");
                 if (booking.Status == BookingStatus.Cancelled)
                     throw new InvalidOperationException($"Booking {bookingId} is already cancelled.");
                 if (booking.Status == BookingStatus.Confirmed && booking.MovieShowTime?.ShowStartTime <= DateTime.UtcNow)
@@ -56,8 +56,10 @@ namespace CinemaVerse.Services.Implementations.User
                     throw new InvalidOperationException($"Cannot cancel booking {bookingId}. Only Pending or Confirmed bookings can be cancelled. Current status: {booking.Status}.");
 
 
-                // step number one - update status
-                await _unitOfWork.Bookings.UpdateBookingStatusAsync(bookingId, BookingStatus.Cancelled);
+                booking.Status = BookingStatus.Cancelled;
+                foreach (var ticket in booking.Tickets.Where(ticket => ticket.Status == TicketStatus.Active))
+                    ticket.Status = TicketStatus.Cancelled;
+
                 await _unitOfWork.SaveChangesAsync();
 
                 _logger.LogInformation("Successfully cancelled booking {BookingId} for UserId {UserId} (step number one - update status)", bookingId, userId);
@@ -133,82 +135,78 @@ namespace CinemaVerse.Services.Implementations.User
             }
         }
 
-        public async Task<BookingDetailsDto> ConfirmBookingAsync(int userId, int bookingId)
+        public async Task<BookingDetailsDto> ConfirmBookingAsync(int userId, int bookingId, int? paymentId = null)
         {
-            await _unitOfWork.BeginTransactionAsync();
+            await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
+            Booking booking;
+            bool wasPending;
+            BookingPayment? settledPayment = null;
             try
             {
-                _logger.LogInformation("Confirm booking {BookingId} for UserId {UserId}", bookingId, userId);
-
-                if (bookingId <= 0)
-                    throw new ArgumentException("Booking ID must be a positive integer.", nameof(bookingId));
-                if (userId <= 0)
-                    throw new ArgumentException("User ID must be a positive integer.", nameof(userId));
-
-                var booking = await _unitOfWork.Bookings.GetBookingWithDetailsAsync(bookingId);
-                if (booking == null)
-                    throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
+                booking = await _unitOfWork.Bookings.GetBookingWithDetailsAsync(bookingId)
+                    ?? throw new KeyNotFoundException("Booking not found.");
                 if (booking.UserId != userId)
-                    throw new UnauthorizedAccessException($"You are not authorized to confirm booking {bookingId}.");
-                if (booking.Status != BookingStatus.Pending)
+                    throw new KeyNotFoundException("Booking not found.");
+
+                var payment = paymentId.HasValue
+                    ? booking.BookingPayments.SingleOrDefault(item => item.Id == paymentId)
+                        ?? throw new KeyNotFoundException("Payment not found.")
+                    : null;
+                wasPending = booking.Status == BookingStatus.Pending;
+                var now = DateTime.UtcNow;
+                if (wasPending && (booking.ExpiresAt <= now || booking.MovieShowTime.ShowStartTime <= now))
+                    booking.Status = BookingStatus.Expired;
+
+                if ((booking.Status is BookingStatus.Pending or BookingStatus.Confirmed) &&
+                    payment?.Status != PaymentStatus.Cancelled)
                 {
-                    // Idempotency: if already confirmed, return existing booking details
-                    if (booking.Status == BookingStatus.Confirmed)
+                    booking.Status = BookingStatus.Confirmed;
+                    await _ticketService.IssueTicketsAsync(bookingId);
+
+                    if (payment != null && payment.Status != PaymentStatus.Completed)
                     {
-                        _logger.LogInformation("Booking {BookingId} already confirmed, issuing tickets if needed", bookingId);
-
-                        // Issue tickets if needed (idempotent operation)
-                        var confirmedTickets = await _ticketService.IssueTicketsAsync(bookingId);
-
-                        // Refresh booking to get latest data
-                        booking = await _unitOfWork.Bookings.GetBookingWithDetailsAsync(bookingId);
-                        if (booking == null)
-                            throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
-                        return BookingMapper.ToDetailsDto(booking, confirmedTickets);
+                        payment.Status = PaymentStatus.Completed;
+                        settledPayment = payment;
                     }
-                    else
-                        throw new InvalidOperationException($"Only bookings in Pending status can be confirmed. Current status: {booking.Status}.");
                 }
 
-                await _unitOfWork.Bookings.UpdateBookingStatusAsync(bookingId, BookingStatus.Confirmed);
                 await _unitOfWork.SaveChangesAsync();
-
-                // Issue Tickets
-                var tickets = await _ticketService.IssueTicketsAsync(bookingId);
-
-                // Refresh booking to get updated status
-                booking = await _unitOfWork.Bookings.GetBookingWithDetailsAsync(bookingId);
-                if (booking == null)
-                    throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
-                // Build BookingDetailsDto
-                var bookingDetails = BookingMapper.ToDetailsDto(booking, tickets);
-
                 await _unitOfWork.CommitTransactionAsync();
-                _logger.LogInformation("Successfully confirmed booking {BookingId} and issued {TicketCount} tickets for UserId {UserId}",
-                    bookingId, tickets.Count(), userId);
-
-                if (booking.User?.IsEmailConfirmed == true)
-                {
-                    try
-                    {
-                        var emailRequest = BookingEmailDtoMapper.ToConfirmationEmailDto(booking);
-                        await _emailService.SendBookingConfirmationEmailAsync(emailRequest);
-                        _logger.LogInformation("Booking confirmation email sent for BookingId {BookingId}", bookingId);
-                    }
-                    catch (Exception emailEx)
-                    {
-                        _logger.LogError(emailEx, "Failed to send booking confirmation email for BookingId {BookingId}, but booking was confirmed", bookingId);
-                    }
-                }
-
-                return bookingDetails;
             }
-            catch (Exception ex)
+            catch
             {
                 await _unitOfWork.RollbackTransactionAsync();
-                _logger.LogError(ex, "Error confirming booking {BookingId} for UserId {UserId}", bookingId, userId);
                 throw;
             }
+
+            if (wasPending && booking.Status == BookingStatus.Confirmed && booking.User.IsEmailConfirmed)
+            {
+                try
+                {
+                    await _emailService.SendBookingConfirmationEmailAsync(
+                        BookingEmailDtoMapper.ToConfirmationEmailDto(booking));
+                }
+                catch (Exception error)
+                {
+                    _logger.LogError(error, "Confirmation email failed for booking {BookingId}", bookingId);
+                }
+            }
+
+            if (settledPayment != null && booking.User.IsEmailConfirmed)
+            {
+                try
+                {
+                    await _emailService.SendPaymentConfirmationEmailAsync(
+                        BookingEmailDtoMapper.ToPaymentConfirmationEmailDto(booking, settledPayment.PaymentIntentId,
+                            settledPayment.Amount, settledPayment.Currency, DateTime.UtcNow));
+                }
+                catch (Exception error)
+                {
+                    _logger.LogError(error, "Payment receipt failed for booking {BookingId}", bookingId);
+                }
+            }
+
+            return BookingMapper.ToDetailsDto(booking);
         }
 
         public async Task<BookingDetailsDto> CreateBookingAsync(CreateBookingRequestDto request)
@@ -242,7 +240,7 @@ namespace CinemaVerse.Services.Implementations.User
                 if (alreadyReserved.Any())
                     throw new InvalidOperationException($"SeatId {string.Join(", ", alreadyReserved)} is already reserved for the selected showtime.");
 
-                var totalAmount = (movieShowTime.Price * request.SeatIds.Count) * 1.14m;
+                var totalAmount = decimal.Round(movieShowTime.Price * request.SeatIds.Count * 1.14m, 2, MidpointRounding.AwayFromZero);
 
                 var booking = new Booking
                 {
@@ -320,7 +318,7 @@ namespace CinemaVerse.Services.Implementations.User
                 if (booking == null)
                     throw new KeyNotFoundException($"Booking with ID {bookingId} not found.");
                 if (booking.UserId != userId)
-                    throw new UnauthorizedAccessException($"You are not authorized to access booking {bookingId}.");
+                    throw new KeyNotFoundException("Booking not found.");
 
                 var ticketDtos = new List<TicketDetailsDto>();
                 if (booking.Tickets != null && booking.Tickets.Any())

@@ -27,49 +27,29 @@ export interface MovieFormValue {
 
 @Injectable({ providedIn: 'root' })
 export class MoviePayloadMapper {
-  toCreatePayload(formValue: MovieFormValue): Record<string, unknown> {
-    const castMembers = this.mapCastMembers(formValue.castMembers);
-    const imageUrls = this.filterValidUrls(formValue.imageUrls);
-    const moviePoster = this.toAbsoluteUrl(formValue.moviePoster);
-    const trailerUrl = this.toAbsoluteUrl(formValue.trailerUrl);
-
+  toApiPayload(movie: MovieRow) {
+    const cast = movie.castMembers?.length ? movie.castMembers : movie.cast.map(personName => ({ personName }));
     return {
-      movieName: formValue.title,
-      movieDescription: formValue.description || 'No description provided.',
-      movieDuration: this.toTimeSpanString(formValue.duration),
-      releaseDate: formValue.releaseDate,
-      castMembers,
-      movieAgeRating: this.toApiAgeRating(formValue.ageRating),
-      movieRating: formValue.internalRating,
-      trailerUrl,
-      moviePoster,
-      genreIds: formValue.genreIds ?? [],
-      imageUrls,
-      language: formValue.language,
-      status: this.toApiCreateStatus(formValue.status),
-    };
-  }
-
-  toUpdatePayload(formValue: MovieFormValue, existing: MovieRow): Record<string, unknown> {
-    const castMembers = this.mapCastMembers(formValue.castMembers);
-    const imageUrls = this.filterValidUrls(formValue.imageUrls);
-    const moviePoster = this.toAbsoluteUrl(formValue.moviePoster) || this.toAbsoluteUrl(existing.posterUrl);
-    const trailerUrl = this.toAbsoluteUrl(formValue.trailerUrl) || this.toAbsoluteUrl(existing.trailerUrl);
-
-    return {
-      movieName: formValue.title || existing.title,
-      movieDescription: formValue.description || existing.description,
-      movieDuration: this.toTimeSpanString(formValue.duration),
-      releaseDate: formValue.releaseDate || existing.releaseDate,
-      castMembers,
-      movieAgeRating: this.toApiAgeRating(formValue.ageRating),
-      movieRating: formValue.internalRating,
-      trailerUrl,
-      moviePoster,
-      genreIds: formValue.genreIds ?? existing.genreIds ?? [],
-      imageUrls,
-      language: formValue.language || existing.language,
-      status: this.toApiUpdateStatus(formValue.status),
+      movieName: movie.title.trim(),
+      movieDescription: movie.description.trim(),
+      movieDuration: this.toTimeSpanString(movie.duration),
+      releaseDate: movie.releaseDate,
+      castMembers: cast.map((member: Partial<CastMember>, index) => ({
+        personName: member.personName?.trim() ?? '',
+        imageUrl: member.imageUrl?.trim() || null,
+        roleType: member.roleType || 'Actor',
+        characterName: member.characterName?.trim() || null,
+        displayOrder: member.displayOrder ?? index,
+        isLead: member.isLead ?? index === 0,
+      })),
+      movieAgeRating: this.toApiAgeRating(movie.ageRating),
+      movieRating: movie.internalRating,
+      trailerUrl: movie.trailerUrl?.trim() || null,
+      moviePoster: movie.posterUrl?.trim() || null,
+      genreIds: movie.genreIds ?? [],
+      imageUrls: this.filterValidUrls(movie.imageUrls ?? []),
+      language: movie.language.trim(),
+      status: movie.status === 'ACTIVE' ? 'Active' : movie.status === 'COMING_SOON' ? 'ComingSoon' : 'Draft',
     };
   }
 
@@ -77,7 +57,7 @@ export class MoviePayloadMapper {
     const castMembersPayload = this.mapCastToPayload(formValue.castMembers);
 
     return {
-      id: existing?.id || `MOV-${Date.now()}`,
+      id: existing?.id ?? '',
       title: formValue.title.trim() || existing?.title || 'Untitled',
       genres: genreNames,
       genreIds: formValue.genreIds ?? [],
@@ -86,7 +66,7 @@ export class MoviePayloadMapper {
       language: formValue.language || existing?.language || 'English',
       status: formValue.status || existing?.status || 'ACTIVE',
       releaseDate: formValue.releaseDate || existing?.releaseDate || new Date().toISOString().slice(0, 10),
-      internalRating: Number(formValue.internalRating) || existing?.internalRating || 0,
+      internalRating: Number(formValue.internalRating ?? existing?.internalRating ?? 0),
       trailerUrl: formValue.trailerUrl || existing?.trailerUrl || '',
       posterUrl: formValue.moviePoster || existing?.posterUrl || '',
       description: formValue.description || existing?.description || '',
@@ -147,17 +127,6 @@ export class MoviePayloadMapper {
       .map((g) => g.id);
   }
 
-  private mapCastMembers(castMembers: MovieFormValue['castMembers']): Array<Record<string, unknown>> {
-    return castMembers.map((member, index) => ({
-      personName: member.personName || '',
-      imageUrl: this.toAbsoluteUrl(member.imageUrl) || '',
-      roleType: member.roleType || 'Actor',
-      characterName: member.characterName || '',
-      displayOrder: member.displayOrder ?? index,
-      isLead: member.isLead ?? false,
-    }));
-  }
-
   private mapCastToPayload(castMembers: MovieFormValue['castMembers']): CastMember[] {
     return castMembers.map((member, index) => ({
       personName: member.personName || '',
@@ -173,19 +142,6 @@ export class MoviePayloadMapper {
     return (urls ?? []).filter((url): url is string => typeof url === 'string' && url.length > 0);
   }
 
-  private toAbsoluteUrl(value: string): string | null {
-    if (!value || typeof value !== 'string') {
-      return null;
-    }
-
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return null;
-    }
-
-    return trimmed;
-  }
-
   private toTimeSpanString(totalMinutes: number): string {
     const safeMinutes = Math.max(1, Number.isFinite(totalMinutes) ? Math.round(totalMinutes) : 1);
     const hours = Math.floor(safeMinutes / 60);
@@ -199,16 +155,5 @@ export class MoviePayloadMapper {
     if (normalized === 'R') return 'R';
     if (normalized === 'NC17') return 'NC17';
     return normalized === 'G' ? 'G' : 'PG';
-  }
-
-  private toApiCreateStatus(status: MovieStatus): string {
-    if (status === 'COMING_SOON') return 'ComingSoon';
-    return 'Draft';
-  }
-
-  private toApiUpdateStatus(status: MovieStatus): string {
-    if (status === 'COMING_SOON') return 'ComingSoon';
-    if (status === 'INACTIVE') return 'Draft';
-    return 'NowShowing';
   }
 }

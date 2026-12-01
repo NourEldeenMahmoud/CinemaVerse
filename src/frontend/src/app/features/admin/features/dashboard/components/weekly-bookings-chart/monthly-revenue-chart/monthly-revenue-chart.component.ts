@@ -54,27 +54,11 @@ export class MonthlyRevenueChartComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /**
-   * Fetches monthly revenue data from the API and initializes the chart.
-   * Falls back to default labels/data if the API returns empty or fails.
-   */
   private fetchDataAndRender(): void {
-    const sub = this.adminDashboardService.getMonthlyRevenue().subscribe({
-      next: (response) => {
-        const labels = response?.labels?.length
-          ? response.labels
-          : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
-        const data = response?.data?.length ? response.data : [1200, 1900, 3000, 5000, 2000, 3000];
-
-        this.initChart(labels, data);
-      },
-      error: (err) => {
-        console.error('Failed to load monthly revenue data', err);
-        this.initChart(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], [0, 0, 0, 0, 0, 0]);
-      },
-    });
-
-    this.subscription.add(sub);
+    this.subscription.add(this.adminDashboardService.getMonthlyRevenue().subscribe({
+      next: ({ labels, data }) => this.initChart(labels, data),
+      error: () => this.chartInstance?.destroy(),
+    }));
   }
 
   /**
@@ -160,7 +144,7 @@ export class MonthlyRevenueChartComponent implements AfterViewInit, OnDestroy {
               label: (context) => {
                 const value = context.parsed.y;
                 if (value == null) return '';
-                return `$${value.toLocaleString()}`;
+                return `EGP ${value.toLocaleString()}`;
               },
             },
           },
@@ -201,7 +185,7 @@ export class MonthlyRevenueChartComponent implements AfterViewInit, OnDestroy {
                 if (numValue >= 1000) {
                   return `$${numValue / 1000}k`;
                 }
-                return `$${numValue}`;
+                return `EGP ${numValue}`;
               },
             },
             beginAtZero: true,

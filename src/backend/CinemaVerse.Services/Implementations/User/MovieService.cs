@@ -66,6 +66,13 @@ namespace CinemaVerse.Services.Implementations.User
                     query = query.Where(m => m.MovieGenres.Any(g => g.GenreID == browseDto.GenreId.Value));
                 }
 
+                if (!string.IsNullOrWhiteSpace(browseDto.Genre))
+                {
+                    var genre = browseDto.Genre.Trim().ToLowerInvariant();
+                    query = query.Where(movie => movie.MovieGenres.Any(item =>
+                        item.Genre != null && item.Genre.GenreName.ToLower().Contains(genre)));
+                }
+
                 if (browseDto.AgeRating.HasValue)
                 {
                     query = query.Where(m => m.MovieAgeRating == browseDto.AgeRating.Value);
@@ -89,7 +96,8 @@ namespace CinemaVerse.Services.Implementations.User
 
                 if (!string.IsNullOrWhiteSpace(browseDto.Language))
                 {
-                    query = query.Where(m => m.Language == browseDto.Language);
+                    var language = browseDto.Language.Trim().ToLowerInvariant();
+                    query = query.Where(m => m.Language != null && m.Language.ToLower() == language);
                 }
 
                 // Get total count before pagination

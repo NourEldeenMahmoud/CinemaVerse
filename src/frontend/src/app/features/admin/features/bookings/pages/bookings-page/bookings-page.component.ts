@@ -42,7 +42,7 @@ export class BookingsPageComponent {
   }
 
   onExport(): void {
-    console.log('Export bookings');
+    this.facade.exportBookings();
   }
 
   openCreateBookingModal(): void {
@@ -51,6 +51,11 @@ export class BookingsPageComponent {
 
   closeCreateBookingModal(): void {
     this.isCreateBookingOpen.set(false);
+  }
+
+  onBookingCreated(): void {
+    this.closeCreateBookingModal();
+    this.facade.refresh();
   }
 
   onFiltersChange(filters: Partial<BookingsFilters>): void {

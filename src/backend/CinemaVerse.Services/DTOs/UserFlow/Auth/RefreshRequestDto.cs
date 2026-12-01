@@ -1,14 +1,12 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.ComponentModel.DataAnnotations;
 
 namespace CinemaVerse.Services.DTOs.UserFlow.Auth
 {
     public class RefreshRequestDto
     {
-        public string RefreshToken { get; set; }
-        public string Email { get; set; }
+        [Required]
+        public string RefreshToken { get; set; } = string.Empty;
+        [Required, EmailAddress]
+        public string Email { get; set; } = string.Empty;
     }
 }

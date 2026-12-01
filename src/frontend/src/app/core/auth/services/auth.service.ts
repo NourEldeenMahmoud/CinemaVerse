@@ -1,10 +1,8 @@
-import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, finalize, map, of, tap } from 'rxjs';
-import { API_BASE_URL } from '../../config/api.config';
+import { Observable, catchError, finalize, map, of, shareReplay, switchMap, tap } from 'rxjs';
 import { ApiClientService } from '../../http/api-client.service';
 import { CurrentUser } from '../auth.models';
-import { AuthResponse, AuthUser } from '../models/auth-response';
+import { AuthResponse, AuthTokens, AuthUser } from '../models/auth-response';
 import { LoginRequest } from '../models/login-request';
 import { RegisterRequest } from '../models/register-request';
 import { LogoutRequest } from '../models/logout-request';
@@ -18,11 +16,12 @@ const USER_ROLES = ['user', 'regularuser'];
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private readonly http = inject(HttpClient);
   private readonly apiClient = inject(ApiClientService);
   private readonly tokenService = inject(TokenService);
   private readonly tokenStore = inject(TokenStoreService);
   private readonly authState = inject(AuthStateService);
+
+  private refreshRequest: Observable<string | null> | null = null;
 
   readonly currentUser$ = this.authState.currentUser$.pipe(map((user) => this.toCurrentUser(user)));
 
@@ -30,46 +29,75 @@ export class AuthService {
     const token = this.tokenService.getToken();
     if (token) {
       const userFromToken = this.userFromToken(token);
-      this.authState.setAuthenticated(true);
+      this.authState.setAuthenticated(userFromToken !== null && (this.hasValidAccessToken() || !!this.tokenStore.getRefreshToken()));
       this.authState.setCurrentUser(userFromToken);
     }
   }
 
   login(request: LoginRequest): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>(`${API_BASE_URL}/api/auth/login`, request).pipe(
-      tap((response) => {
-        const token = this.getResponseToken(response);
-
-        if (token) {
-          this.tokenService.saveToken(token);
-          this.authState.setAuthenticated(true);
-
-          const user =
-            response.user ?? this.userFromToken(token) ?? this.userFromResponse(response);
-          this.authState.setCurrentUser(user);
-        }
-      }),
+    return this.apiClient.post<AuthResponse, LoginRequest>('/api/auth/login', request).pipe(
+      tap(tokens => this.saveSession(tokens)),
     );
   }
 
-  register(request: RegisterRequest): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>(`${API_BASE_URL}/api/auth/register`, request);
+  register(request: RegisterRequest): Observable<{ userId: number }> {
+    return this.apiClient.post<{ userId: number }, RegisterRequest>('/api/auth/register', request);
   }
 
   logout(): Observable<void> {
-    const request: LogoutRequest = {
-      refreshToken: this.tokenStore.getRefreshToken() ?? '',
-      email: this.authState.currentUserValue?.email ?? '',
-    };
-
-    return this.apiClient.post<void, LogoutRequest>('/api/auth/logout', request).pipe(
+    return (this.refreshRequest ?? of(null)).pipe(
+      switchMap(() => {
+        const request = this.getRefreshRequest();
+        return request ? this.apiClient.post<void, LogoutRequest>('/api/auth/logout', request) : of(void 0);
+      }),
       catchError(() => of(void 0)),
       finalize(() => this.clearSession()),
     );
   }
 
-  isAuthenticated(): boolean {
-    return this.authState.isAuthenticatedValue || this.tokenService.isLoggedIn();
+  hasValidAccessToken(): boolean {
+    const expiresAt = decodeJwtPayload(this.tokenStore.getAccessToken())?.['exp'];
+    return typeof expiresAt === 'number' && expiresAt * 1000 > Date.now();
+  }
+
+  refreshSession(): Observable<string | null> {
+    if (this.refreshRequest) return this.refreshRequest;
+
+    const request = this.getRefreshRequest();
+    if (!request) {
+      this.clearSession();
+      return of(null);
+    }
+
+    this.refreshRequest = this.apiClient.post<AuthTokens, LogoutRequest>('/api/auth/refresh-token', request).pipe(
+      map(tokens => {
+        if (this.tokenStore.getRefreshToken() !== request.refreshToken) return null;
+        this.saveSession(tokens);
+        return tokens.accessToken;
+      }),
+      catchError(error => {
+        if ([400, 401, 403].includes(error.status) && this.tokenStore.getRefreshToken() === request.refreshToken) {
+          this.clearSession();
+        }
+        return of(null);
+      }),
+      finalize(() => { this.refreshRequest = null; }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+    return this.refreshRequest;
+  }
+
+  private getRefreshRequest(): LogoutRequest | null {
+    const refreshToken = this.tokenStore.getRefreshToken();
+    const email = this.authState.currentUserValue?.email;
+    return refreshToken && email ? { refreshToken, email } : null;
+  }
+
+  private saveSession(tokens: AuthTokens): void {
+    this.tokenStore.setAccessToken(tokens.accessToken);
+    this.tokenStore.setRefreshToken(tokens.refreshToken);
+    this.authState.setCurrentUser(this.userFromToken(tokens.accessToken));
+    this.authState.setAuthenticated(true);
   }
 
   isAuthenticated$(): Observable<boolean> {
@@ -101,22 +129,6 @@ export class AuthService {
 
   isUser(): boolean {
     return USER_ROLES.includes(this.getCurrentRole()?.toLowerCase() ?? '');
-  }
-
-  private getResponseToken(response: AuthResponse): string | null {
-    return response.token ?? response.accessToken ?? null;
-  }
-
-  private userFromResponse(response: AuthResponse): AuthUser | null {
-    if (!response.userId && !response.email && !response.role) {
-      return null;
-    }
-
-    return {
-      id: response.userId,
-      email: response.email,
-      role: response.role,
-    };
   }
 
   private toCurrentUser(user: AuthUser | null): CurrentUser | null {

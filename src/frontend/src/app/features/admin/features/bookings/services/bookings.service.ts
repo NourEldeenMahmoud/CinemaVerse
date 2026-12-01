@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { ApiClientService } from '../../../../../core/http/api-client.service';
 import { AdminBookingDto, AdminPagedResponse } from '../../../admin-api.models';
-import type { Booking, BookingsQuery, UpdateBookingStatusPayload } from '../models/booking.model';
+import type { Booking, BookingsQuery, BookingsStats, UpdateBookingStatusPayload } from '../models/booking.model';
 
 export interface BookingsApiResponse {
   items?: Booking[];
@@ -28,27 +28,32 @@ export class BookingsService {
       .get<AdminPagedResponse<AdminBookingDto>>('/api/admin/bookings', this.toParams(query))
       .pipe(
         map((response) => {
-          const items = (response.items ?? response.data ?? response.results ?? []).map((item) =>
+          const items = (response.items ?? []).map((item) =>
             this.mapBooking(item),
           );
           return {
             items,
-            total: response.totalCount ?? response.total ?? response.count ?? items.length,
-            count: response.totalCount ?? response.total ?? response.count ?? items.length,
-            stats: this.calculateStats(items),
+            total: response.totalCount ?? items.length,
+            count: response.totalCount ?? items.length,
           } satisfies BookingsApiResponse;
         }),
       );
   }
 
   updateBookingStatus(id: string, payload: UpdateBookingStatusPayload): Observable<void> {
-    const status = this.toApiStatus(payload.status);
-    return this.api
-      .post<
-        void,
-        { status: string }
-      >(`/api/admin/bookings/${this.extractNumericId(id) ?? id}/status`, { status })
-      .pipe();
+    return this.api.patch<void, { status: string }>(
+      `/api/admin/bookings/${id.replace(/^BKG-/, '')}/status`,
+      { status: this.toApiStatus(payload.status) },
+    );
+  }
+
+  getSummary(): Observable<BookingsStats> {
+    return this.api.get<BookingsStats>('/api/admin/bookings/summary');
+  }
+
+  exportBookings(query: BookingsQuery): Observable<Blob> {
+    const { Page, PageSize, ...filters } = this.toParams(query);
+    return this.api.download('/api/admin/bookings/export', filters);
   }
 
   private toParams(query: BookingsQuery): Record<string, string | number | boolean> {
@@ -64,16 +69,8 @@ export class BookingsService {
     };
   }
 
-  private calculateStats(items: Booking[]): BookingsApiResponse['stats'] {
-    return {
-      totalBookings: items.length,
-      confirmedBookings: items.filter((item) => item.status === 'CONFIRMED').length,
-      pendingBookings: items.filter((item) => item.status === 'PENDING').length,
-      totalRevenue: items.reduce((total, item) => total + item.amount, 0),
-    };
-  }
-
   private mapBooking(dto: AdminBookingDto): Booking {
+    if (!dto.bookingId) throw new Error('Booking response is missing its ID.');
     const created = dto.createdAt ? new Date(dto.createdAt) : new Date();
     const start = dto.showtime?.startTime ? new Date(dto.showtime.startTime) : null;
 
@@ -89,9 +86,7 @@ export class BookingsService {
     const status = this.fromApiStatus(dto.status);
 
     return {
-      id: dto.bookingId
-        ? `BKG-${dto.bookingId}`
-        : `BKG-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+      id: `BKG-${dto.bookingId}`,
       customerName: dto.customerName ?? 'Unknown customer',
       customerEmail: dto.customerEmail ?? '—',
       movieTitle: dto.showtime?.movieTitle ?? 'Unknown movie',
@@ -113,19 +108,9 @@ export class BookingsService {
       return 'CANCELLED';
     }
     if (normalized === 'expired') {
-      return 'COMPLETED';
+      return 'EXPIRED';
     }
     return 'PENDING';
-  }
-
-  private extractNumericId(value: string): number | null {
-    const match = value.match(/\d+/);
-    if (!match) {
-      return null;
-    }
-
-    const parsed = Number(match[0]);
-    return Number.isFinite(parsed) ? parsed : null;
   }
 
   private toApiStatus(status: string): string {
@@ -136,7 +121,7 @@ export class BookingsService {
     if (normalized === 'CANCELLED') {
       return 'Cancelled';
     }
-    if (normalized === 'COMPLETED') {
+    if (normalized === 'EXPIRED') {
       return 'Expired';
     }
     return 'Pending';

@@ -100,8 +100,8 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var jwtSecret = builder.Configuration["Jwt:Secret"];
-if (string.IsNullOrWhiteSpace(jwtSecret))
-    throw new InvalidOperationException("JWT Secret must be configured and non-empty.");
+if (string.IsNullOrWhiteSpace(jwtSecret) || Encoding.UTF8.GetByteCount(jwtSecret) < 32)
+    throw new InvalidOperationException("Jwt:Secret must be configured with at least 32 bytes.");
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -118,27 +118,35 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
+var frontendUrl = builder.Configuration["Frontend:BaseUrl"];
+var frontendOrigin = Uri.TryCreate(frontendUrl, UriKind.Absolute, out var frontendUri)
+    ? frontendUri.GetLeftPart(UriPartial.Authority)
+    : null;
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("CinemaVerseApiCorsPolicy", policy =>
     {
-        policy
-            .AllowAnyOrigin()
-            .AllowAnyHeader()
-            .AllowAnyMethod();
+        if (frontendOrigin != null)
+            policy.WithOrigins(frontendOrigin);
+        policy.AllowAnyHeader().AllowAnyMethod();
     });
 });
 
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { error = new { code = "RATE_LIMIT", message = "Too many authentication requests. Please try again later." } },
+            cancellationToken);
 
     options.AddPolicy("AuthLimiter", httpContext =>
     {
         var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var endpoint = httpContext.GetEndpoint()?.DisplayName;
 
         return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: ip,
+            partitionKey: (ip, endpoint),
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 5,
@@ -173,24 +181,22 @@ app.UseSerilogRequestLogging(options =>
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.UseHttpsRedirection();
-app.UseStaticFiles(); // Added to serve uploaded images
+if (!app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
+
+var uploadsRoot = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "uploads");
+Directory.CreateDirectory(uploadsRoot);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsRoot),
+    RequestPath = "/uploads"
+});
 app.UseCors("CinemaVerseApiCorsPolicy");
 
 
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
 
 app.UseRateLimiter();
-
-app.Use(async (context, next) =>
-{
-    await next();
-
-    if (context.Response.StatusCode == StatusCodes.Status429TooManyRequests)
-    {
-        await context.Response.WriteAsync("Too many authentication attempts. Please try again later.");
-    }
-});
 
 app.UseAuthentication();
 app.UseAuthorization();

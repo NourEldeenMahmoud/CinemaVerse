@@ -1,4 +1,6 @@
 <section class="movies-management-layout">
+  @if (loadError(); as message) { <p role="alert">{{ message }}</p> }
+  @if (actionError(); as message) { <p role="alert">{{ message }}</p> }
 
     <app-movies-kpi [totalMovies]="totalMoviesKpi()" [nowShowingMovies]="nowShowingMoviesKpi()"
         [comingSoonMovies]="comingSoonMoviesKpi()" [averageRating]="avgRatingKpi()"></app-movies-kpi>

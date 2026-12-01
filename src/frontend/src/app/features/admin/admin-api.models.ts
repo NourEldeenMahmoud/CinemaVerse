@@ -5,6 +5,9 @@ export interface AdminPagedResponse<T> {
   page?: number;
   pageSize?: number;
   totalCount?: number;
+  totalPages?: number;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
   total?: number;
   count?: number;
 }
@@ -155,6 +158,7 @@ export interface AdminTicketDetailsDto extends AdminTicketListItemDto {
   hallNumber?: string;
   hallType?: string;
   seatLabel?: string;
+  movieDuration?: string;
   moviePoster?: string;
   movieAgeRating?: string;
   qrToken?: string;

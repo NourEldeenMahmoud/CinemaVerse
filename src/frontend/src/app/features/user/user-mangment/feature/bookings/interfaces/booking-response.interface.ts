@@ -2,7 +2,7 @@ import { IBooking } from './booking.interface';
 
 /**
  * Paginated API response wrapper for booking lists.
- * Returned by GET /api/bookings/user/{userId}.
+ * Returned by GET /api/bookings.
  */
 export interface IBookingResponse {
   items: IBooking[];

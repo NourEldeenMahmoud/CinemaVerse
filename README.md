@@ -4,9 +4,8 @@
 [![.NET](https://img.shields.io/badge/.NET-9.0-512BD4?style=flat&logo=dotnet)](https://dotnet.microsoft.com/)
 [![SQL Server](https://img.shields.io/badge/SQL_Server-2019-CC2927?style=flat&logo=microsoftsqlserver)](https://www.microsoft.com/en-us/sql-server)
 [![Stripe](https://img.shields.io/badge/Stripe-Payments-635BFF?style=flat&logo=stripe)](https://stripe.com/)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
 
-> A complete cinema ticket booking platform built with **Angular 21** (frontend) and **ASP.NET Core 9.0** (backend), featuring user authentication, movie browsing, seat selection, Stripe payments, QR code tickets, and a full admin panel.
+> A cinema ticket booking platform built with **Angular 21** (frontend) and **ASP.NET Core 9.0** (backend), featuring user authentication, movie browsing, seat selection, Stripe payments, QR code tickets, and a full admin panel.
 
 ---
 
@@ -15,6 +14,7 @@
 - [Features](#features)
   - [User Features](#user-features)
   - [Admin Features](#admin-features)
+- [Run locally](#run-locally)
 - [Tech Stack](#tech-stack)
 - [Architecture](#architecture)
 - [Authentication](#authentication)
@@ -122,6 +122,45 @@ QR code lookup and check-in management for ticket validation.
 
 ---
 
+## Run locally
+
+Install the .NET 9 SDK and ASP.NET Core 9 runtime, Node.js 22 or a compatible Angular 21 version, and SQL Server. The Development profile points to SQL Server LocalDB on Windows. Set `ConnectionStrings:DefaultConnection` with user secrets when using another server.
+
+From the repository root in PowerShell:
+
+```powershell
+$apiProject = 'src/backend/CinemaVerse/CinemaVerse.API.csproj'
+$jwtSigningKey = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+dotnet user-secrets set 'Jwt:Secret' $jwtSigningKey --project $apiProject
+dotnet run --project $apiProject --launch-profile http
+```
+
+In a second terminal:
+
+```powershell
+cd src/frontend
+npm ci
+npm start
+```
+
+Angular serves the UI at `http://localhost:4200` and proxies `/api` and `/uploads` to `http://localhost:5073`. Set `CINEMAVERSE_DEV_API` before starting Angular if your API uses a different origin. Swagger for the local API is at `http://localhost:5073/swagger`.
+
+To try booking against a new database, set `SeedData:Enabled=true`, `SeedData:AdminPassword`, and `SeedData:UserPassword` in Development user secrets before starting the API. The default seed emails are `admin@cinemaverse.local` and `user@cinemaverse.local`. The seeder supplies future showtimes after the previous schedule has ended. [Seed configuration](docs/ASPMonster-AutoSeed-Guide.AR-EN.md)
+
+### Deployment configuration
+
+| Setting | Purpose |
+| --- | --- |
+| `ConnectionStrings__DefaultConnection` | SQL Server connection string for EF Core and Hangfire. |
+| `Jwt__Secret` | Separate signing secret per environment, at least 32 bytes. |
+| `Frontend__BaseUrl` | Published UI URL, including the path prefix if hosted on GitHub Pages. The API uses its origin for CORS and the full URL for account links. |
+| `Stripe__SecretKey`, `Stripe__PublishableKey`, `Stripe__WebhookSecret` | Matching Stripe keys and webhook signing secret. Register `POST /api/payments/stripe/webhook` for `payment_intent.succeeded`. |
+| `EmailSettings__SmtpServer`, `EmailSettings__SmtpPort`, `EmailSettings__SenderEmail`, `EmailSettings__Username`, `EmailSettings__Password` | SMTP transport for account recovery and booking emails. Set `EmailSettings__EnableSsl` to match the provider. |
+
+The production Angular build uses `src/frontend/src/app/core/config/api.origin.production.ts`. Set its URL to the deployed API before the frontend build if your backend uses a different host. Deploy both sides of the integration together. The backend applies SQL migrations at startup. The frontend workflow builds from the package lock and runs the HTTP contract tests before deploying to GitHub Pages.
+
+Enable test-mode payments with matching Stripe test keys and a webhook from the same Stripe account. For live deployment rotate any credentials previously committed to Git, configure the replacement values on the host, and populate real upcoming showtimes.
+
 ## Tech Stack
 
 | Frontend | Backend |
@@ -132,7 +171,7 @@ QR code lookup and check-in management for ticket validation.
 | Chart.js 4.5 | JWT Bearer 8.15 |
 | RxJS 7.8 | Stripe.net 50.2 |
 | Angular Signals | Hangfire 1.8 |
-| Vitest 4.0 | MailKit 4.1 / RazorLight 2.2 |
+| Vitest 4.0 | MailKit 4.16 / RazorLight 2.2 |
 | | BCrypt.Net 4.0 / Serilog 8.0 |
 
 ---
@@ -181,43 +220,20 @@ Access the interactive API documentation at:
 https://cinemaverse.tryasp.net/swagger/index.html
 ```
 
-### API Endpoints Summary
+### Integration contracts
 
-| Category | Endpoints | Auth |
-|----------|-----------|------|
-| Auth | 8 | Public |
-| User (Profile, Bookings, Tickets, Payments, Reviews) | 17 | Required |
-| Public (Movies, Seats) | 3 | Public |
-| Admin (Users, Movies, Branches, Halls, Genres, Showtimes, Bookings, Payments, Tickets, Media) | 66 | Admin |
-| **Total** | **94** | |
+| Operation | Request | Response |
+| --- | --- | --- |
+| List my bookings | `GET /api/bookings` with optional filters | Paginated bookings |
+| Create my booking | `POST /api/bookings` with `movieShowTimeId` and `seatIds` | `201` with persisted booking and total |
+| View or cancel my booking | `GET` or `DELETE /api/bookings/{bookingId}` | Booking DTO or boolean |
+| List or view my tickets | `GET /api/tickets` or `GET /api/tickets/{ticketId}` | Paginated tickets or ticket DTO |
+| Start checkout | `POST /api/payments/intent` with `bookingId` | Stripe client secret, publishable key, amount, currency, and processor status |
+| Verify checkout | `POST /api/payments/confirm` with `bookingId` | Boolean. `true` indicates the booking was confirmed. |
+| Change admin booking status | `PATCH /api/admin/bookings/{id}/status` with `status` | `204` |
+| Look up or check in a ticket | `POST /api/admin/tickets/lookup` or `POST /api/admin/tickets/check-in` with `qrToken` | Server ticket or check-in result |
 
-### Standard Response Format
-
-```json
-// Success (200 OK)
-{ "data": "...", "message": "Success" }
-
-// Paginated Success
-{
-  "items": [...],
-  "page": 1,
-  "totalCount": 100,
-  "pageSize": 10,
-  "totalPages": 10
-}
-
-// Error (400/401/403/404/500)
-{
-  "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-  "title": "Bad Request",
-  "status": 400,
-  "errors": {
-    "FieldName": ["Error message"]
-  }
-}
-```
-
----
+Successful routes return their DTO, a boolean, a file, or `204` as specified by Swagger. Paginated routes generally send `items`; the public movie catalog sends `movies`. Controller and validation errors may include `error.message`, `error.code`, and validation fields. The frontend resolves the message based on the received shape.
 
 ## Authentication
 
@@ -271,7 +287,7 @@ sequenceDiagram
 
 ### Rate Limiting
 
-Auth endpoints are rate-limited to **5 requests per minute per IP**:
+Login, refresh, and logout each allow up to **5 requests per minute per IP**.
 - `POST /api/auth/login`
 - `POST /api/auth/refresh-token`
 - `POST /api/auth/logout`

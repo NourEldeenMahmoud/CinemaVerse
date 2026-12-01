@@ -6,13 +6,14 @@ export interface AuthUser {
   role?: string;
 }
 
-export interface AuthResponse {
-  token?: string;
-  accessToken?: string;
-  refreshToken?: string;
-  user?: AuthUser;
-  userId?: string;
-  email?: string;
-  role?: string;
-  message?: string;
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface AuthResponse extends AuthTokens {
+  expiresAt: string;
+  userId: number;
+  email: string;
+  role: string;
 }

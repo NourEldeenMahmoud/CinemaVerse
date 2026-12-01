@@ -18,6 +18,7 @@ namespace CinemaVerse.API.Controllers.Admin
         }
 
         [HttpPost("upload")]
+        [RequestSizeLimit(10 * 1024 * 1024)]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> UploadImage(IFormFile file)
@@ -31,7 +32,7 @@ namespace CinemaVerse.API.Controllers.Admin
             if (!allowedExtensions.Contains(extension))
                 return BadRequest(new { error = "Invalid file type. Only JPG, PNG, and WebP are allowed." });
 
-            var uploadsFolder = Path.Combine(_environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "uploads");
+            var uploadsFolder = Path.Combine(_environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot"), "uploads");
             
             if (!Directory.Exists(uploadsFolder))
                 Directory.CreateDirectory(uploadsFolder);

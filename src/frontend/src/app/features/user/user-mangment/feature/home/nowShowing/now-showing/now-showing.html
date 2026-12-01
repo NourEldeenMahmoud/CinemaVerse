@@ -1,13 +1,37 @@
 <section class="now-showing">
   <div class="now-showing__container">
-    <app-movie-filters />
+    <h2>Now Showing</h2>
+    <div class="d-flex flex-wrap gap-3 mb-4">
+      <label>Search movies
+        <input #search class="form-control" type="search" maxlength="200" (input)="filter('searchTerm', search.value)" />
+      </label>
+      <label>Genre
+        <input #genre class="form-control" maxlength="100" (input)="filter('genre', genre.value)" />
+      </label>
+      <label>Language
+        <input #language class="form-control" maxlength="100" (input)="filter('language', language.value)" />
+      </label>
+    </div>
 
-    @if (movies$ | async; as movies) {
-      <div class="now-showing__grid">
-        @for (movie of movies; track movie.movieId) {
-          <app-movie-card [movie]="movie" />
+    @if (results(); as result) {
+      @if (result.loading) { <p role="status">Loading movies…</p> }
+      @if (result.error) { <p role="alert">{{ result.error }}</p> }
+      @if (result.page; as page) {
+        <div class="now-showing__grid">
+          @for (movie of page.movies; track movie.movieId) {
+            <app-movie-card [movie]="movie" />
+          } @empty {
+            <p>No movies match your filters.</p>
+          }
+        </div>
+        @if (page.totalPages > 1) {
+          <nav class="d-flex align-items-center gap-3 mt-4" aria-label="Movie pages">
+            <button class="btn btn-outline-primary" type="button" [disabled]="page.page <= 1" (click)="setPage(page.page - 1)">Previous</button>
+            <span>{{ page.page }} / {{ page.totalPages }}</span>
+            <button class="btn btn-outline-primary" type="button" [disabled]="page.page >= page.totalPages" (click)="setPage(page.page + 1)">Next</button>
+          </nav>
         }
-      </div>
+      }
     }
   </div>
 </section>

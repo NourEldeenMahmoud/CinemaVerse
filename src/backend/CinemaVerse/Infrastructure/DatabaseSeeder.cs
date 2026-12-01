@@ -304,12 +304,11 @@ public sealed class DatabaseSeeder
 
     private async Task SeedShowtimesAsync(CancellationToken cancellationToken)
     {
-        // Only add showtimes if none exist.
-        if (await _db.MovieShowTimes.AnyAsync(cancellationToken))
+        if (await _db.MovieShowTimes.AnyAsync(showtime => showtime.ShowEndTime > DateTime.UtcNow, cancellationToken))
             return;
 
         var movies = await _db.Movies.AsNoTracking().ToListAsync(cancellationToken);
-        var halls = await _db.Halls.AsNoTracking().ToListAsync(cancellationToken);
+        var halls = await _db.Halls.AsNoTracking().Where(hall => hall.HallStatus == HallStatus.Available).ToListAsync(cancellationToken);
 
         if (movies.Count == 0 || halls.Count == 0)
             return;

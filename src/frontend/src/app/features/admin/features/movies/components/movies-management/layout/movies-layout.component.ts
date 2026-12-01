@@ -1,3 +1,5 @@
+import { finalize } from 'rxjs';
+import { apiError } from '../../../../../../../core/http/api-error';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -36,6 +38,9 @@ export class MoviesLayoutComponent {
 
   // قراءة البيانات من الـ Service مباشرة
   readonly allMovies = this.moviesService.getAllMovies();
+  readonly loadError = this.moviesService.loadError;
+  readonly actionError = signal<string | null>(null);
+  readonly saving = signal(false);
 
   // فلاتر البحث
   readonly searchTerm = signal('');
@@ -155,9 +160,13 @@ export class MoviesLayoutComponent {
     this.isAddMovieOpen.set(false);
   }
   onMovieAdded(m: MovieRow): void {
-    this.moviesService.addMovie(m);
-    this.currentPage.set(1);
-    this.isAddMovieOpen.set(false);
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set(null);
+    this.moviesService.addMovie(m).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => { this.currentPage.set(1); this.closeAddMovie(); },
+      error: error => this.actionError.set(apiError(error, 'Unable to create the movie.').message),
+    });
   }
 
   viewMovie(m: MovieRow): void {
@@ -166,10 +175,7 @@ export class MoviesLayoutComponent {
         this.selectedMovie.set(movie ?? m);
         this.isViewMovieOpen.set(true);
       },
-      error: () => {
-        this.selectedMovie.set(m);
-        this.isViewMovieOpen.set(true);
-      },
+      error: error => this.actionError.set(apiError(error, 'Unable to load movie details.').message),
     });
   }
   closeViewMovie(): void {
@@ -183,10 +189,7 @@ export class MoviesLayoutComponent {
         this.selectedMovie.set(movie ?? m);
         this.isEditMovieOpen.set(true);
       },
-      error: () => {
-        this.selectedMovie.set(m);
-        this.isEditMovieOpen.set(true);
-      },
+      error: error => this.actionError.set(apiError(error, 'Unable to load the movie for editing.').message),
     });
   }
   closeEditMovie(): void {
@@ -194,14 +197,23 @@ export class MoviesLayoutComponent {
     this.selectedMovie.set(null);
   }
   onMovieUpdated(u: MovieRow): void {
-    this.moviesService.updateMovie(u);
-    this.isEditMovieOpen.set(false);
-    this.selectedMovie.set(null);
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set(null);
+    this.moviesService.updateMovie(u).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => this.closeEditMovie(),
+      error: error => this.actionError.set(apiError(error, 'Unable to update the movie.').message),
+    });
   }
 
   deleteMovie(id: string): void {
-    this.moviesService.deleteMovie(id);
-    if (this.currentPage() > this.totalPages()) this.currentPage.set(this.totalPages());
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set(null);
+    this.moviesService.deleteMovie(id).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => this.currentPage.update(page => Math.min(page, this.totalPages())),
+      error: error => this.actionError.set(apiError(error, 'Unable to delete the movie.').message),
+    });
   }
 
   formatDuration(min: number): string {

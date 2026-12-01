@@ -35,7 +35,7 @@
 
         <fieldset class="status-selector">
           <legend>Booking Status</legend>
-          @for (option of statusOptions; track option.value) {
+          @for (option of statusOptions(); track option.value) {
             <label class="status-option">
               <input
                 class="status-option__input"
@@ -52,6 +52,8 @@
             </label>
           }
         </fieldset>
+
+        @if (statusError(); as error) { <p role="alert">{{ error }}</p> }
 
         <div class="status-note" role="note">
           <span class="material-symbols-outlined" aria-hidden="true">info</span>

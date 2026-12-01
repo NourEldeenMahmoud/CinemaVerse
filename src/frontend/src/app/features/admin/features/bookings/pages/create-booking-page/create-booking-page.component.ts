@@ -14,4 +14,5 @@ import { BookingCreateFacade } from '../../facade/booking-create.facade';
 export class CreateBookingPageComponent {
   readonly overlayMode = input(false);
   readonly closeRequested = output<void>();
+  readonly created = output<void>();
 }

@@ -229,12 +229,18 @@ export class TicketCheckInModalComponent {
     this.isLoading.set(true);
     this.modalState.set('validating');
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
-
-    const token = this.lookupService.normalizeToken(this.qrToken());
-    const result = await firstValueFrom(this.lookupService.lookupByTokenAsync(token));
-
-    this.isLoading.set(false);
+    let result: QrTicketResult | null;
+    try {
+      const token = this.lookupService.normalizeToken(this.qrToken());
+      result = await firstValueFrom(this.lookupService.lookupByTokenAsync(token));
+    } catch {
+      this.ticket.set(null);
+      this.errorMessage.set('Unable to look up the ticket. Check your connection and retry.');
+      this.modalState.set('error');
+      return;
+    } finally {
+      this.isLoading.set(false);
+    }
 
     if (!result) {
       this.ticket.set(null);
@@ -283,7 +289,7 @@ export class TicketCheckInModalComponent {
     this.modalState.set('confirming');
 
     try {
-      const response = await this.checkInService.checkInAsync(this.qrToken(), ticket);
+      const response = await this.checkInService.checkInAsync(this.qrToken().trim());
 
       if (response.result === 'success') {
         this.modalState.set('confirmed');
@@ -298,7 +304,7 @@ export class TicketCheckInModalComponent {
         this.modalState.set('error');
       } else {
         this.errorMessage.set(response.reason || 'This ticket cannot be checked in.');
-        this.modalState.set('cancelled');
+        this.modalState.set('error');
       }
     } catch (error) {
       this.errorMessage.set('An error occurred. Please try again.');

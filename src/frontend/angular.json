@@ -32,6 +32,12 @@
           },
           "configurations": {
             "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/core/config/api.origin.ts",
+                  "with": "src/app/core/config/api.origin.production.ts"
+                }
+              ],
               "budgets": [
                 {
                   "type": "initial",
@@ -61,7 +67,8 @@
               "buildTarget": "cinmaverse-web:build:production"
             },
             "development": {
-              "buildTarget": "cinmaverse-web:build:development"
+              "buildTarget": "cinmaverse-web:build:development",
+              "proxyConfig": "proxy.conf.cjs"
             }
           },
           "defaultConfiguration": "development"

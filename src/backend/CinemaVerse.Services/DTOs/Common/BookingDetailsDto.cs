@@ -14,6 +14,7 @@ namespace CinemaVerse.Services.DTOs.Common
         public DateTime? ExpiresAt { get; set; }
 
         public string? CustomerName { get; set; }
+        public string? CustomerEmail { get; set; }
 
         public ShowtimeDto Showtime { get; set; } = new();
         public List<SeatDto> BookedSeats { get; set; } = new();

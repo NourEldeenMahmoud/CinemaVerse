@@ -1,3 +1,4 @@
+import { apiAssetUrl } from '../../../../../../core/config/api.config';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { MovieRow } from '../movies-management/movies-table/movies-table.component';
 
@@ -9,6 +10,7 @@ import { MovieRow } from '../movies-management/movies-table/movies-table.compone
   styleUrl: './view-movie-modal.component.scss',
 })
 export class ViewMovieModalComponent {
+  protected readonly resolveAsset = apiAssetUrl;
   readonly movie         = input.required<MovieRow>();
   readonly closeModal    = output<void>();
   readonly editRequested = output<void>();

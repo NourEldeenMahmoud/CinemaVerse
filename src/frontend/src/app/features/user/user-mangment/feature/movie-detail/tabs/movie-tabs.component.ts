@@ -1,7 +1,20 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { ApiClientService } from '../../../../../../core/http/api-client.service';
+import { apiError } from '../../../../../../core/http/api-error';
+import { computed, inject, ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import { MovieDetail } from '../interfaces/movie-detail.interface';
+
+interface MovieReview {
+  id: number;
+  userName: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
 
 type TabId = 'overview' | 'cast' | 'gallery' | 'reviews';
 
@@ -13,7 +26,7 @@ interface Tab {
 @Component({
   selector: 'app-movie-tabs',
   standalone: true,
-  imports: [CommonModule],
+  imports: [DatePipe, CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tabs">
@@ -75,7 +88,25 @@ interface Tab {
               }
             }
             @case ('reviews') {
-              <p class="tabs__empty">No reviews yet</p>
+              @if (reviews(); as result) {
+                @if (result.error) {
+                  <p class="tabs__empty" role="alert">{{ result.error }}</p>
+                } @else if (result.loading) {
+                  <p role="status">Loading reviews…</p>
+                } @else if (result.items.length === 0) {
+                  <p class="tabs__empty">No reviews yet</p>
+                } @else {
+                  @for (review of result.items; track review.id) {
+                    <article>
+                      <h3>{{ review.userName }} · {{ review.rating }}/10</h3>
+                      <small>{{ review.createdAt | date:'mediumDate' }}</small>
+                      <p>{{ review.comment }}</p>
+                    </article>
+                  }
+                  <button type="button" [disabled]="reviewPage() <= 1" (click)="reviewPage.update(previousPage)">Previous</button>
+                  <button type="button" [disabled]="!result.hasNextPage" (click)="reviewPage.update(nextPage)">Next</button>
+                }
+              }
             }
           }
         }
@@ -223,4 +254,23 @@ export class MovieTabsComponent {
   ];
 
   readonly activeTab = signal<TabId>('overview');
+  readonly reviewPage = signal(1);
+  readonly previousPage = (page: number) => page - 1;
+  readonly nextPage = (page: number) => page + 1;
+  private readonly api = inject(ApiClientService);
+  private readonly reviewQuery = computed(() => this.activeTab() === 'reviews'
+    ? { movieId: this.movie().movieId, page: this.reviewPage() }
+    : null);
+  readonly reviews = toSignal(toObservable(this.reviewQuery).pipe(switchMap(query => {
+    if (!query) return of(null);
+    return this.api.get<{ items: MovieReview[]; hasNextPage: boolean }>(
+      `/api/movies/${query.movieId}/reviews`, { page: query.page, pageSize: 10 },
+    ).pipe(
+      map(response => ({ ...response, loading: false, error: null })),
+      startWith({ items: [], hasNextPage: false, loading: true, error: null }),
+      catchError(error => of({
+        items: [], hasNextPage: false, loading: false, error: apiError(error, 'Unable to load reviews.').message,
+      })),
+    );
+  })));
 }

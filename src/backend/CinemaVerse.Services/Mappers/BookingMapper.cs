@@ -38,11 +38,12 @@ namespace CinemaVerse.Services.Mappers
                 CreatedAt = booking.CreatedAt,
                 ExpiresAt = booking.ExpiresAt,
                 CustomerName = booking.User?.FullName,
+                CustomerEmail = booking.User?.Email,
                 Showtime = new ShowtimeDto
                 {
                     MovieShowTimeId = booking.MovieShowTime?.Id ?? 0,
                     MovieTitle = booking.MovieShowTime?.Movie?.MovieName ?? string.Empty,
-                    StartTime = booking.MovieShowTime?.ShowStartTime ?? DateTime.MinValue,
+                    StartTime = DateTime.SpecifyKind(booking.MovieShowTime?.ShowStartTime ?? DateTime.MinValue, DateTimeKind.Utc),
                     PosterUrl = posterUrl
                 },
                 BookedSeats = bookedSeats,

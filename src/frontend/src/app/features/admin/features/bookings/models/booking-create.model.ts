@@ -1,17 +1,14 @@
 export interface BookingShowtimeOption {
-  id: string;
+  id: number;
   movieTitle: string;
   branchName: string;
   hallName: string;
-  date: string;
-  startTime: string;
+  startsAt: string;
   price: number;
-  availableSeats: number;
 }
 
 export interface CreateBookingPayload {
-  customerName: string;
   customerEmail: string;
-  showtimeId: string;
-  seats: string[];
+  movieShowTimeId: number;
+  seatIds: number[];
 }

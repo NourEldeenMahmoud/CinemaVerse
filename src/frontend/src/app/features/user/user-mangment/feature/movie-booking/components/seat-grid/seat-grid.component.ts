@@ -94,7 +94,7 @@ export class SeatGridComponent {
 
     const rows: SeatRow[] = [];
     for (const [rowLabel, seats] of rowMap.entries()) {
-      seats.sort((a, b) => a.seatColumn - b.seatColumn);
+      seats.sort((a, b) => a.seatColumn.localeCompare(b.seatColumn, undefined, { numeric: true }));
       rows.push({ rowLabel, seats });
     }
 

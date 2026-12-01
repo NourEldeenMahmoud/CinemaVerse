@@ -10,7 +10,7 @@ namespace CinemaVerse.Services.DTOs.AdminFlow.AdminMovie.Requests
         public string MovieName { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Description is required")]
-        [StringLength(2000, MinimumLength = 10, ErrorMessage = "Description must be between 10 and 2000 characters")]
+        [StringLength(1500, MinimumLength = 10, ErrorMessage = "Description must be between 10 and 1500 characters")]
         public string MovieDescription { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Duration is required")]
@@ -31,10 +31,10 @@ namespace CinemaVerse.Services.DTOs.AdminFlow.AdminMovie.Requests
         [Range(0, 10, ErrorMessage = "Movie rating must be between 0 and 10")]
         public decimal MovieRating { get; set; }
 
-        [Url(ErrorMessage = "Trailer URL must be a valid URL")]
+        [Url(ErrorMessage = "Trailer URL must be a valid URL"), StringLength(500)]
         public string? TrailerUrl { get; set; }
 
-        [Url(ErrorMessage = "Movie poster URL must be a valid URL")]
+        [MovieAssetUrl]
         [StringLength(500, ErrorMessage = "Movie poster URL must not exceed 500 characters")]
         public string? MoviePoster { get; set; }
 

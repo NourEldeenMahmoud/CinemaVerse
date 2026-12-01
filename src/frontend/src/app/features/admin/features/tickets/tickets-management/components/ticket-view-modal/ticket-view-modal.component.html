@@ -23,9 +23,11 @@
             </div>
 
             <div class="ticket-modal__qr-block">
-                <img class="ticket-modal__qr" [src]="getQrUrl()" [alt]="'QR code for ticket ' + ticket().ticketNumber"
+                @if (qrImage(); as image) {
+                <img class="ticket-modal__qr" [src]="image" [alt]="'QR code for ticket ' + ticket().ticketNumber"
                     width="160" height="160" />
                 <p class="ticket-modal__qr-label">SCAN AT ENTRANCE</p>
+                }
             </div>
 
             <div class="ticket-modal__customer-footer">

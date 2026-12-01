@@ -2,12 +2,14 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CinemaVerse.Services.DTOs.Common
 {
-    public class CreateBookingRequestDto
+    public class CreateBookingRequestDto : BookingSeatsRequestDto
     {
-        [Required(ErrorMessage = "User ID is required")]
         [Range(1, int.MaxValue, ErrorMessage = "User ID must be greater than 0")]
         public int UserId { get; set; }
+    }
 
+    public class BookingSeatsRequestDto
+    {
         [Required(ErrorMessage = "Movie showtime ID is required")]
         [Range(1, int.MaxValue, ErrorMessage = "Movie showtime ID must be greater than 0")]
         public int MovieShowTimeId { get; set; }

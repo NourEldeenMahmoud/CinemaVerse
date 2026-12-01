@@ -20,10 +20,9 @@ interface StatusOption {
 }
 
 const STATUS_OPTIONS: StatusOption[] = [
-  { value: 'PENDING', label: 'Pending', description: 'Awaiting confirmation from the admin.' },
   { value: 'CONFIRMED', label: 'Confirmed', description: 'Seats are locked and ready.' },
   { value: 'CANCELLED', label: 'Cancelled', description: 'Booking is void and seats reopen.' },
-  { value: 'COMPLETED', label: 'Completed', description: 'Showtime has finished.' },
+  { value: 'EXPIRED', label: 'Expired', description: 'Release a pending reservation.' },
 ];
 
 @Component({
@@ -41,7 +40,11 @@ const STATUS_OPTIONS: StatusOption[] = [
 export class BookingStatusModalComponent {
   private readonly facade = inject(BookingsFacade);
 
-  readonly statusOptions = STATUS_OPTIONS;
+  readonly statusError = this.facade.statusError;
+  readonly statusOptions = computed(() => {
+    const status = this.facade.selectedBooking()?.status;
+    return status === 'PENDING' ? STATUS_OPTIONS : STATUS_OPTIONS.filter(option => option.value === 'CANCELLED' && status === 'CONFIRMED');
+  });
   readonly selectedStatus = signal<BookingStatus | null>(null);
   readonly isSaving = this.facade.statusSaving;
 
@@ -61,7 +64,7 @@ export class BookingStatusModalComponent {
   });
 
   readonly submitLabel = computed(() => (this.isSaving() ? 'Saving...' : 'Update Status'));
-  readonly isSubmitDisabled = computed(() => this.isSaving() || !this.selectedStatus());
+  readonly isSubmitDisabled = computed(() => this.isSaving() || !this.selectedStatus() || !this.statusOptions().some(option => option.value === this.selectedStatus()));
 
   constructor() {
     effect(() => {

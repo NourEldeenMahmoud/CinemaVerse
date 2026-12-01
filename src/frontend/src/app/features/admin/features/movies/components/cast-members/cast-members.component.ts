@@ -1,3 +1,4 @@
+import { apiAssetUrl } from '../../../../../../core/config/api.config';
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormArray, FormGroup, NonNullableFormBuilder } from '@angular/forms';
@@ -40,7 +41,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
                 <div class="cast-image-upload">
                   @if (member.get('imageUrl')?.value) {
                     <div class="cast-image-wrapper">
-                      <img [src]="member.get('imageUrl')?.value" alt="Cast photo" class="cast-image-preview" />
+                      <img [src]="resolveAsset(member.get('imageUrl')?.value)" alt="Cast photo" class="cast-image-preview" />
                       <input type="file" accept="image/*" hidden #castImgEditInput
                         (change)="onImageSelected($event, $index)" />
                       <button type="button" class="cast-image-change" (click)="castImgEditInput.click()">
@@ -133,6 +134,7 @@ import { MovieMediaService } from '../../services/movie-media.service';
   `],
 })
 export class CastMembersComponent {
+  protected readonly resolveAsset = apiAssetUrl;
   private readonly fb = inject(NonNullableFormBuilder);
   private readonly mediaService = inject(MovieMediaService);
 

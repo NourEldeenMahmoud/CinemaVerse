@@ -50,6 +50,9 @@
         </div>
       </div>
 
+      @if (selectedBooking.status === 'Pending') {
+        <a class="btn btn-primary" [routerLink]="['/my-bookings', selectedBooking.bookingId, 'payment']">Continue to payment</a>
+      }
       @if (canCancelBooking()) {
       <button
         type="button"

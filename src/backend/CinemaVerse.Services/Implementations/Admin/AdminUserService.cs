@@ -266,6 +266,12 @@ namespace CinemaVerse.Services.Implementations.Admin
                         u.LastName.ToLower().Contains(searchLower));
                 }
 
+                if (!string.IsNullOrWhiteSpace(filter.Email))
+                {
+                    var email = filter.Email.Trim().ToLowerInvariant();
+                    query = query.Where(user => user.Email.ToLower() == email);
+                }
+
                 if (filter.IsActive.HasValue)
                 {
                     query = query.Where(u => u.IsActive == filter.IsActive.Value);

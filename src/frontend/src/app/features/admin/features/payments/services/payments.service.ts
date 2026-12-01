@@ -27,6 +27,10 @@ export interface PaymentsQuery {
 export class PaymentsService {
   private readonly api = inject(ApiClientService);
 
+  getAllPayments(): Observable<AdminPaymentDto[]> {
+    return this.api.getAllPages<AdminPaymentDto>('/api/admin/payments');
+  }
+
   getPayments(query?: PaymentsQuery): Observable<AdminPagedResponse<AdminPaymentDto>> {
     return this.api.get<AdminPagedResponse<AdminPaymentDto>>(
       '/api/admin/payments',

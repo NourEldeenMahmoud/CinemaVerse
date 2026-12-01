@@ -17,6 +17,8 @@ namespace CinemaVerse.Services.DTOs.AdminFlow.AdminUser.Requests
 
         [StringLength(200, ErrorMessage = "Search term must not exceed 200 characters")]
         public string? SearchTerm { get; set; }
+        [EmailAddress, StringLength(256)]
+        public string? Email { get; set; }
         public bool? IsActive { get; set; }
         public bool? IsEmailConfirmed { get; set; }
         public Genders? Gender { get; set; }

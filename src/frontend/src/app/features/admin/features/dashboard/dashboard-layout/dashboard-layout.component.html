@@ -1,4 +1,5 @@
 <div class="dashboard-layout">
+  @if (error(); as message) { <p role="alert">{{ message }}</p> }
   <section class="kpi-grid" aria-label="Key performance indicators">
     @for (item of kpis(); track item.title) {
       <app-kpi-card

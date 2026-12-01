@@ -12,9 +12,9 @@ export class BookingsService {
   private readonly apiClient = inject(ApiClientService);
   private readonly api = '/api/bookings';
 
-  getBookings(userId: number, filters: IBookingFilters): Observable<IBookingResponse> {
+  getBookings(filters: IBookingFilters): Observable<IBookingResponse> {
     return this.apiClient.get<IBookingResponse>(
-      `${this.api}/user/${userId}`,
+      this.api,
       buildParams(filters),
     );
   }

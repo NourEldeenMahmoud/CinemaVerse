@@ -23,6 +23,13 @@ namespace CinemaVerse.Services.Implementations.Admin
             _logger = logger;
             _cache = cache;
         }
+        private static void ValidateImageUrls(IEnumerable<string> urls)
+        {
+            var validator = new MovieAssetUrlAttribute();
+            if (urls.Any(url => string.IsNullOrWhiteSpace(url) || url.Length > 300 || !validator.IsValid(url)))
+                throw new ArgumentException("Gallery items must have a valid HTTP(S) URL or uploaded asset path.");
+        }
+
         public async Task<int> CreateMovieAsync(CreateMovieRequestDto request)
         {
             await _unitOfWork.BeginTransactionAsync();
@@ -53,8 +60,8 @@ namespace CinemaVerse.Services.Implementations.Admin
                     MovieDuration = request.MovieDuration,
                     ReleaseDate = request.ReleaseDate,
                     MovieAgeRating = request.MovieAgeRating,
-                    MovieRating = 0,
-                    TrailerUrl = request.TrailerUrl!,
+                    MovieRating = request.MovieRating,
+                    TrailerUrl = request.TrailerUrl ?? string.Empty,
                     MoviePoster = request.MoviePoster ?? string.Empty,
                     Language = request.Language ?? string.Empty,
                     Status = request.Status
@@ -88,6 +95,7 @@ namespace CinemaVerse.Services.Implementations.Admin
                     });
                 }
 
+                ValidateImageUrls(request.ImageUrls);
                 foreach (var imageUrl in request.ImageUrls)
                 {
                     await _unitOfWork.MovieImages.AddAsync(new MovieImage
@@ -243,6 +251,7 @@ namespace CinemaVerse.Services.Implementations.Admin
                 // ===== UPDATE IMAGES (if provided) =====
                 if (request.ImageUrls != null)
                 {
+                    ValidateImageUrls(request.ImageUrls);
                     // ✅ Remove existing images - Bulk delete
                     var existingImages = await _unitOfWork.MovieImages
                         .FindAllAsync(mi => mi.MovieId == movieId);

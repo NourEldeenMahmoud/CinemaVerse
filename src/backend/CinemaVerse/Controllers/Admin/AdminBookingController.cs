@@ -107,28 +107,28 @@ namespace CinemaVerse.API.Controllers.Admin
             return NoContent();
         }
 
+        [HttpGet("summary")]
+        public async Task<ActionResult<AdminBookingSummaryDto>> GetSummary() =>
+            Ok(await _adminBookingService.GetSummaryAsync());
+
         [HttpGet("export")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> ExportBookings([FromQuery] AdminBookingFilterDto filter)
         {
-            if (filter == null) filter = new AdminBookingFilterDto();
-            filter.Page = 1;
-            filter.PageSize = 10000; // max export size
-            
-            _logger.LogInformation("Admin: Exporting bookings to CSV");
-            var result = await _adminBookingService.GetAllBookingsAsync(filter);
-            
-            var builder = new System.Text.StringBuilder();
-            builder.AppendLine("ID,CustomerName,BookingTime,TotalAmount,Status,SeatCount");
-            
-            foreach (var booking in result.Items)
-            {
-                builder.AppendLine($"{booking.BookingId},\"{booking.CustomerName}\",\"{booking.CreatedAt:yyyy-MM-dd HH:mm:ss}\",{booking.TotalAmount},\"{booking.Status}\",{booking.BookedSeats.Count}");
-            }
-            
-            var bytes = System.Text.Encoding.UTF8.GetBytes(builder.ToString());
-            return File(bytes, "text/csv", $"bookings_export_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
+            filter.PageSize = 100;
+            var csv = await CsvExport.BuildAsync("ID,CustomerName,BookingTime,TotalAmount,Status,SeatCount",
+                page =>
+                {
+                    filter.Page = page;
+                    return _adminBookingService.GetAllBookingsAsync(filter);
+                },
+                booking => CsvExport.Row(
+                    booking.BookingId.ToString(), booking.CustomerName, booking.CreatedAt.ToString("O"),
+                    booking.TotalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    booking.Status.ToString(), booking.BookedSeats.Count.ToString()));
+
+            return File(csv, "text/csv; charset=utf-8", $"bookings_export_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
         }
     }
 }

@@ -1,7 +1,7 @@
 // BookingSummaryComponent — displays a detailed summary of a booking including movie, cinema, hall, seats, amount, date, and time
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
-import { API_BASE_URL } from '../../../../../../../core/config/api.config';
+import { apiAssetUrl } from '../../../../../../../core/config/api.config';
 import { IBooking } from '../../interfaces/booking.interface';
 
 @Component({
@@ -159,7 +159,7 @@ export class BookingSummaryComponent {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return url;
     }
-    return `${API_BASE_URL}${url}`;
+    return apiAssetUrl(url);
   });
 
   readonly branchName = computed(() => this.primaryTicket()?.branchName ?? '—');

@@ -1,4 +1,5 @@
 using CinemaVerse.Data.Data;
+using CinemaVerse.Data.Enums;
 using CinemaVerse.Data.Models;
 using CinemaVerse.Data.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -107,38 +108,17 @@ namespace CinemaVerse.Data.Repositories.Implementations
             }
         }
 
-        public async Task<Ticket?> GetTicketByQrTokenAsync(string QrToken)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(QrToken))
-                {
-                    _logger.LogWarning("Invalid QrToken provided: {QrToken}", QrToken);
-                    throw new ArgumentException("QrToken cannot be null or empty", nameof(QrToken));
-                }
-                
-                _logger.LogInformation("Getting ticket by QrToken {QrToken}", QrToken);
+        public Task<Ticket?> GetTicketByQrTokenAsync(string qrToken) =>
+            _dbSet.AsNoTracking()
+                .Include(ticket => ticket.Seat)
+                .Include(ticket => ticket.Booking.MovieShowTime.Movie)
+                .Include(ticket => ticket.Booking.MovieShowTime.Hall.Branch)
+                .SingleOrDefaultAsync(ticket => EF.Functions.Collate(ticket.QrToken, "Latin1_General_100_BIN2") == qrToken);
 
-                var Result = await _dbSet
-                .Include(t => t.Seat)
-                .Include(t => t.Booking)
-                .FirstOrDefaultAsync((t => t.QrToken == QrToken));
+        public async Task<bool> TryCheckInAsync(int ticketId, DateTime now) =>
+            await _dbSet.Where(ticket => ticket.Id == ticketId && ticket.Status == TicketStatus.Active
+                    && ticket.Booking.Status == BookingStatus.Confirmed && ticket.Booking.MovieShowTime.ShowEndTime > now)
+                .ExecuteUpdateAsync(update => update.SetProperty(ticket => ticket.Status, TicketStatus.Used)) == 1;
 
-                if (Result == null)
-                {
-                    _logger.LogWarning("Ticket with QrToken {QrToken} not found", QrToken);
-                }
-                else
-                {
-                    _logger.LogInformation("Ticket with QrToken {QrToken} retrieved successfully", QrToken);
-                }
-                return Result;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error getting ticket by QrToken {QrToken}", QrToken);
-                throw;
-            }
-        }
     }
 }

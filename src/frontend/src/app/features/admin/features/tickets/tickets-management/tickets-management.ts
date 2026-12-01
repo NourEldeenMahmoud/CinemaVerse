@@ -1,3 +1,4 @@
+import { apiError } from '../../../../../core/http/api-error';
 import { Component, computed, inject, signal } from '@angular/core';
 import { TicketsTableRow, QrTicketResult, TicketsFilter } from '../models/ticket.models';
 import { TicketsApiService } from '../services/tickets-api.service';
@@ -11,7 +12,7 @@ import {
   TicketViewData,
 } from './components/ticket-view-modal/ticket-view-modal.component';
 import { TicketCheckInModalComponent } from './components/ticket-check-in-modal/ticket-check-in-modal.component';
-import { AdminTicketListItemDto } from '../../../admin-api.models';
+import { AdminTicketDetailsDto, AdminTicketListItemDto } from '../../../admin-api.models';
 import { KpiCardComponent } from '../../../features/dashboard/components/kpi-card/kpi-card.component';
 
 @Component({
@@ -142,36 +143,42 @@ export class TicketsManagementComponent {
   }
 
   onViewTicket(id: string): void {
-    const row = this.allTickets().find((t) => t.id === id);
-    if (row) {
-      this.selectedTicket.set(this.mapToViewData(row));
-    }
+    const ticketId = this.extractNumericId(id);
+    if (!ticketId) return;
+
+    this.loadError.set(null);
+    this.ticketsApi.getTicketById(ticketId).subscribe({
+      next: dto => this.selectedTicket.set(this.mapToViewData(dto)),
+      error: error => this.loadError.set(apiError(error, 'Unable to load ticket details.').message),
+    });
   }
 
   closeViewModal(): void {
     this.selectedTicket.set(null);
   }
 
-  private mapToViewData(row: TicketsTableRow): TicketViewData {
+  private mapToViewData(ticket: AdminTicketDetailsDto): TicketViewData {
+    const name = ticket.fullName ?? '—';
     return {
-      id: row.id,
-      ticketNumber: row.ticketNumber,
-      movie: row.movie,
-      showtime: row.showtime,
-      location: `${row.branch}, Hall 04`,
-      format: 'TwoD',
-      seat: 'G12',
-      rating: 'PG-13',
-      duration: '142 min',
-      price: row.price,
-      bookingId: '#' + Math.floor(90000 + Math.random() * 9999),
-      bookingStatus: row.status === 'CANCELLED' ? 'CANCELLED' : 'PENDING',
-      ticketStatus: row.status,
-      customerName: row.customerName,
-      customerInitials: row.customerInitials,
-      userId: '#' + Math.floor(1000 + Math.random() * 8999),
-      email: `${row.customerName.toLowerCase().replace(' ', '.')}@example.com`,
-      checkInStatus: row.status === 'USED' ? 'CHECKED_IN' : 'NOT_USED',
+      id: `#T-${ticket.ticketId}`,
+      ticketNumber: ticket.ticketNumber ?? '—',
+      qrToken: ticket.qrToken,
+      movie: ticket.movieName ?? '—',
+      showtime: this.formatShowtime(ticket.showStartTime),
+      location: [ticket.branchName, ticket.hallNumber ? `Hall ${ticket.hallNumber}` : ''].filter(Boolean).join(' · '),
+      format: ticket.hallType ?? '—',
+      seat: ticket.seatLabel ?? '—',
+      rating: ticket.movieAgeRating ?? '—',
+      duration: ticket.movieDuration ?? '—',
+      price: this.formatPrice(ticket.price),
+      bookingId: ticket.bookingId ? `#${ticket.bookingId}` : '—',
+      bookingStatus: (ticket.bookingStatus?.toUpperCase() ?? '—') as TicketViewData['bookingStatus'],
+      ticketStatus: this.mapStatus(ticket.status),
+      customerName: name,
+      customerInitials: this.getInitials(name),
+      userId: ticket.userId ? `#${ticket.userId}` : '—',
+      email: ticket.userEmail ?? '—',
+      checkInStatus: ticket.status === 'Used' ? 'CHECKED_IN' : 'NOT_USED',
     };
   }
 
@@ -190,7 +197,18 @@ export class TicketsManagementComponent {
   }
 
   onExportCsv(): void {
-    console.log('Export CSV');
+    const rows = this.filteredTickets().map(ticket => [
+      ticket.ticketNumber, ticket.movie, ticket.showtime, ticket.branch, ticket.customerName, ticket.price, ticket.status,
+    ]);
+    const escape = (value: string) => `"${(/^[=+\-@\t\r]/.test(value.trimStart()) ? "'" + value : value).replaceAll('"', '""')}"`;
+    const data = [['Ticket', 'Movie', 'Showtime', 'Branch', 'Customer', 'Price', 'Status'], ...rows]
+      .map(row => row.map(escape).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'cinemaverse-tickets.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   onQuickCheckIn(): void {
@@ -210,11 +228,9 @@ export class TicketsManagementComponent {
     this.loading.set(true);
     this.loadError.set(null);
 
-    this.ticketsApi.getTickets({ page: 1, pageSize: 100 }).subscribe({
+    this.ticketsApi.getAllTickets().subscribe({
       next: (response) => {
-        const items = (response.items ?? response.data ?? response.results ?? []).map(
-          (item, index) => this.mapApiTicket(item, index),
-        );
+        const items = response.map(item => this.mapApiTicket(item));
 
         this.allTickets.set(items);
         this.loading.set(false);
@@ -227,32 +243,36 @@ export class TicketsManagementComponent {
     });
   }
 
-  private mapApiTicket(item: AdminTicketListItemDto, index: number): TicketsTableRow {
-    const ticketId = item.ticketId ?? index + 1;
+  private mapApiTicket(item: AdminTicketListItemDto): TicketsTableRow {
+    const ticketId = item.ticketId;
     const customerName = item.userFullName?.trim() || 'Unknown User';
     const customerInitials = this.getInitials(customerName);
 
     return {
       id: `#T-${ticketId}`,
-      ticketNumber: item.ticketNumber ?? `CV-TK-${String(10000 + ticketId).slice(-5)}`,
+      ticketNumber: item.ticketNumber ?? '—',
       movie: item.movieName ?? 'Unknown movie',
       showtime: this.formatShowtime(item.showStartTime),
-      price: `$${Number(item.price ?? 0).toFixed(2)}`,
-      branch: item.branchName ?? 'â€”',
+      price: this.formatPrice(item.price),
+      branch: item.branchName ?? '—',
       customerInitials,
       customerName,
       status: this.mapStatus(item.status),
     };
   }
 
+  private formatPrice(price?: number): string {
+    return price === undefined ? '—' : new Intl.NumberFormat('en-EG', { style: 'currency', currency: 'EGP' }).format(price);
+  }
+
   private formatShowtime(value?: string): string {
     if (!value) {
-      return 'â€”';
+      return '—';
     }
 
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-      return 'â€”';
+      return '—';
     }
 
     return date.toLocaleString([], {

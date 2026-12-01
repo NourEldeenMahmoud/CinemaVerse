@@ -15,7 +15,7 @@
 
   <div class="create-booking-grid">
     <div class="create-booking-form">
-      <app-booking-create-form />
+      <app-booking-create-form (created)="created.emit()" />
     </div>
     <aside class="create-booking-summary">
       <app-booking-summary />

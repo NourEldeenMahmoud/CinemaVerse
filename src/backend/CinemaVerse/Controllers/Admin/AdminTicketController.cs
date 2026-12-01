@@ -55,6 +55,10 @@ namespace CinemaVerse.API.Controllers.Admin
             return Ok(result);
         }
 
+        [HttpPost("lookup")]
+        public async Task<ActionResult<TicketCheckResultDto>> Lookup([FromBody] TicketQrRequest request) =>
+            Ok(await _adminTicketService.CheckTicketByQrTokenAsync(request.QrToken!));
+
         [HttpGet("ByBooking/{bookingId}")]
         [ProducesResponseType(typeof(List<AdminTicketDetailsDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -81,10 +85,14 @@ namespace CinemaVerse.API.Controllers.Admin
         [ProducesResponseType(typeof(TicketCheckInResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> MarkTicketAsUsed([FromQuery] string qrToken)
+        public async Task<IActionResult> MarkTicketAsUsed([FromQuery] string? qrToken,
+            [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] TicketQrRequest? request)
         {
             _logger.LogInformation("Admin: Marking ticket as used by QR token");
-            var result = await _adminTicketService.MarkTicketAsUsedAsync(qrToken);
+            var token = request?.QrToken ?? qrToken;
+            if (string.IsNullOrWhiteSpace(token) || token.Length > 128)
+                return BadRequest(new { error = "A valid QR token is required." });
+            var result = await _adminTicketService.MarkTicketAsUsedAsync(token);
             return Ok(result);
         }
 

@@ -54,8 +54,6 @@ namespace CinemaVerse.Services.Implementations.User
                     return Enumerable.Empty<TicketDetailsDto>();
                 }
 
-                // Logic to issue ticket goes here
-                await _unitOfWork.BeginTransactionAsync();
                 var CreatedTickets = new List<Ticket>();
                 foreach (var seat in seatsToIssue)
                 {
@@ -81,24 +79,17 @@ namespace CinemaVerse.Services.Implementations.User
                 {
                     TicketDtos.Add(MapToDto(ticket));
                 }
-                await _unitOfWork.CommitTransactionAsync();
                 return TicketDtos;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error issuing tickets for Booking ID: {BookingId}", BookingId);
-                await _unitOfWork.RollbackTransactionAsync();
                 throw;
             }
         }
-        private string GenerateTicketNumber()
-        {
-            _logger.LogInformation("Generating Ticket Number ");
-            string Prefix = "tk-";
-            string DatePart = DateTime.UtcNow.ToString("yyyyMMdd");
-            string uniquePart = Guid.NewGuid().ToString("N")[..6].ToUpper();
-            return $"{Prefix}-{DatePart}-{uniquePart}";
-        }
+        private static string GenerateTicketNumber() =>
+            RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 10);
+
         public TicketDetailsDto MapToDto(Ticket ticket) => TicketMapper.ToTicketDetailsDto(ticket);
 
         public async Task<PagedResultDto<TicketDetailsDto>> GetUserTicketsAsync(int userId, AdminTicketFilterDto filter)
@@ -205,7 +196,7 @@ namespace CinemaVerse.Services.Implementations.User
                 if (ticket == null)
                     throw new KeyNotFoundException($"Ticket with ID {ticketId} not found.");
                 if (ticket.Booking?.UserId != userId)
-                    throw new UnauthorizedAccessException("You are not authorized to access this ticket.");
+                    throw new KeyNotFoundException("Ticket not found.");
 
                 var ticketDto = MapToDto(ticket);
                 _logger.LogInformation("Successfully retrieved ticket details for TicketId: {TicketId}, UserId: {UserId}", ticketId, userId);
